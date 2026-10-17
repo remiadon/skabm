@@ -20,5 +20,16 @@
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "skabm": {
+      "source": {
+        "source": "directory",
+        "path": "."
+      }
+    }
+  },
+  "enabledPlugins": {
+    "skabm@skabm": true
   }
 }
