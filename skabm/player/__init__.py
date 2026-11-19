@@ -6,7 +6,9 @@ an iterator of steps, and *show(history, k)*, which draws step k of the steps so
 ``Player`` adds the rest: nothing runs until ``button`` is clicked, each step is drawn
 as it comes and stays at least ``pace`` seconds, ``slider`` replays the run afterwards,
 and ``errors`` shows what a callback raised, which Voilà would otherwise swallow.
-``fetch`` gets the data files a page needs out of a remote zip archive.
+``fetch`` gets the data files a page needs out of a remote zip archive.  ``Page`` lays a
+page out around a ``Player``, from ``sql`` (targets in SQL, and the fit), ``sliders``,
+``plots`` and ``rules`` (the rules the sliders act on, in LaTeX).
 """
 
 import io
@@ -109,13 +111,14 @@ class Player:
         self._replay = self.errors.capture()(self.replay)
         self.slider.observe(self._replay, names="value")
 
-    def run(self, _=None) -> None:
-        """Play the run step by step, then hand it to *done* and the slider."""
+    def run(self, _=None, play: Callable[[], Iterator] | None = None) -> None:
+        """Play the run (*play()*, by default ``play``) step by step, then hand it to *done*
+        and the slider."""
         self.button.disabled, self.slider.disabled = True, True
         self.button.description = "Running…"
         self.history, shown = [], 0.0
         try:
-            for step in self.play():
+            for step in (play or self.play)():
                 self.history.append(step)
                 time.sleep(max(0.0, shown + self.pace.value - time.monotonic()))
                 self.show(self.history, len(self.history) - 1)
@@ -132,3 +135,10 @@ class Player:
     def replay(self, change: dict) -> None:
         if self.history:  # a run that failed before its first step leaves nothing
             self.show(self.history, change["new"])
+
+
+from skabm.player.page import Page  # it builds on Player, so it comes after
+from skabm.player.plots import png
+from skabm.player.sql import columns
+
+__all__ = ["Page", "Player", "columns", "fetch", "png"]

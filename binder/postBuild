@@ -7,6 +7,9 @@
 # (binder/check) fails instead.
 set -euo pipefail
 pip install --no-cache-dir "${REPO_DIR}[voila]"
+# the pages' Fit: black-it without its numpy<1.27 pin (uv overrides it), then what it imports
+pip install --no-cache-dir --no-deps "black-it==0.3.3"
+pip install --no-cache-dir joblib pandas h5py scikit-learn
 cd "${REPO_DIR}/notebooks"
 failed=()
 for notebook in *.ipynb; do
