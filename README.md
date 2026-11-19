@@ -36,7 +36,7 @@ for a few minutes.
 | Model | Live page | Reference | Engine | Main plot |
 |---|---|---|---|---|
 | Schelling segregation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fschelling.ipynb) | Schelling (1971) | RDF, SPARQL | 2-D grid, with your targets |
-| Bayonne with a car-free old town | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fbayonne.ipynb) | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map, with your targets per pass |
+| Bayonne with a car-free old town | local only: GeoSPARQL needs maplib EE | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map, with your targets per pass |
 | Occupational mobility and automation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Flabour_automation.ipynb) | del Rio-Chanona et al. (2021), J. R. Soc. Interface 18:20200898, on the paper's US data | JAX | your targets over time, with a per-occupation scatter or the Beveridge curve |
 | Spatial evolutionary markets | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fmarkets.ipynb) | Brock & Hommes (1998), on a lattice ([implementation](https://github.com/zakhac/Spatial-Evolutionary-Markets)), on the S&P 500 | RDF, SPARQL | 2-D grid, with price and your targets |
 | COVID-19 in New York | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fpangallo.ipynb) | Pangallo et al. (2024), Nat. Hum. Behav. 8:264-275, in a lighter form, on the paper's NY metro area and the authors' replication data | JAX | geographical map, with your targets |
@@ -45,6 +45,15 @@ Locally, serve them all with
 
 ```bash
 uv run --extra voila --extra model-calibration voila notebooks
+```
+
+GeoSPARQL (`dsl.intersects` in a rule, `skabm.space.geo_neighbors`, `commuter.pedestrianize`)
+runs on a world built as `Model(indexing_options=IndexingOptions(geo=True))` and is part
+of maplib Enterprise Edition, which PyPI does not ship: with your EE wheel in the repository root,
+install it over PyPI's build once after `uv sync` (`uv run` keeps it).
+
+```bash
+uv pip install --no-deps --reinstall --no-index --find-links . "maplib==0.23.1"
 ```
 
 ## What skabm gives researchers
@@ -68,7 +77,7 @@ neighbours like them moves to an empty cell.
 import polars as pl
 from maplib import Model
 
-from skabm import template  # adds DataFrame.with_iri
+from skabm import template
 from skabm.behaviour import person
 from skabm.simulation import RDFSimulator
 from skabm.space import moore_neighbors
@@ -79,13 +88,13 @@ cells = cells.with_columns(pl.col("x", "y").cast(pl.Float64), id=pl.format("cell
 people = person.settle(cells)
 
 world = Model()
-world.map(template.cell, cells.with_iri())
-world.map(template.person, people.with_iri("location"))
-world.map(template.links("neighbor"), moore_neighbors(cells).with_iri("neighbor"))
+world.map(template.cell, cells)
+world.map(template.person, people)
+world.map(template.links("neighbor"), moore_neighbors(cells))
 
 # the model: a list of behaviours, run in order every tick
 RULES = [person.occupancy, person.happiness, person.cell_rank, person.person_rank, person.relocate]
-run = pl.concat(RDFSimulator(RULES, n_periods=10, random_seed=0).fit_iter(world))
+run = pl.concat(RDFSimulator(RULES, n_periods=10).fit_iter(world))
 ```
 
 `run` is every agent after every tick, one polars DataFrame. What you measure is a polars
@@ -177,7 +186,7 @@ engine carries an economic ABM. Its walls, in short:
 
 | | |
 |---|---|
-| **The rest in JAX** | the relational operators (`total_by`, `running_sum`, `pick`) have no JAX form yet, so traffic and Schelling run on the graph only |
+| **The rest in JAX** | the relational operators (`total_by`, `running_sum`, `pick`, `sum_where`) have no JAX form yet, so traffic and Schelling run on the graph only |
 | **Rule-scoped validation** | a rule already names the fields it reads and writes; check them against the graph at fit time and emit SHACL shapes |
 | **Sensitivity-ranked observables** | rank the series by paired-seed shocks, to order the panels and detect divergence during calibration |
 | **An MCP server** | run a simulation on remote compute, or serve an environment (a grid, a street map), for a client that cannot run skabm itself |

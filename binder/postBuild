@@ -4,7 +4,8 @@
 # census data) is in the image and a session doesn't refetch it.  The image is one for
 # every page, so a page whose setup fails (a data server down) is reported and left to
 # fetch when a session opens, rather than failing the others' build; BINDER_STRICT=1
-# (binder/check) fails instead.
+# (binder/check) fails instead.  A page on skabm.space's GeoSPARQL helpers needs maplib
+# EE, which PyPI does not ship, so it is removed from the image: local only.
 set -euo pipefail
 pip install --no-cache-dir "${REPO_DIR}[voila]"
 # the pages' Fit: black-it without its numpy<1.27 pin (uv overrides it), then what it imports
@@ -13,7 +14,9 @@ pip install --no-cache-dir joblib pandas h5py scikit-learn
 cd "${REPO_DIR}/notebooks"
 failed=()
 for notebook in *.ipynb; do
-    if grep -q "skabm.player" "$notebook"; then
+    if grep -qE "geo=True|geo_neighbors|geof:" "$notebook"; then
+        rm "$notebook"
+    elif grep -q "skabm.player" "$notebook"; then
         jupyter execute "$notebook" || failed+=("$notebook")
     fi
 done

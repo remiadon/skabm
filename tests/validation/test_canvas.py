@@ -18,7 +18,6 @@ from skabm.behaviour import defaults, firm, macro
 from skabm.behaviour.learning import sac
 from skabm.dsl import arrays, jax_tick, sparql
 from skabm.simulation import RDFSimulator
-from skabm.sparql import register_math
 
 jax.config.update("jax_enable_x64", True)
 
@@ -35,7 +34,6 @@ CANVAS = [
     firm.sector_costs,
     macro.forecast_taylor_rule,
 ]
-UDFS = (register_math,)
 WITHOUT_TAYLOR = [r for r in CANVAS if r is not macro.forecast_taylor_rule]
 TAYLOR = {"boc_rho": 0.9, "boc_r_star": 0.005, "boc_xi_pi": 1.5, "boc_xi_gamma": 0.5}
 
@@ -86,7 +84,7 @@ MIXED = firms(
 def run(firm_frame, sectors, inputs, rules=WITHOUT_TAYLOR, ticks=1, **params):
     """Every agent after each tick, from *firm_frame* in its opening quarter."""
     firm_frame, sectors = firm.opening_quarter(firm_frame, sectors, inputs)
-    sim = RDFSimulator(rules=rules, params=params, n_periods=ticks, udfs=UDFS)
+    sim = RDFSimulator(rules=rules, params=params, n_periods=ticks)
     graph = world(Firm=firm_frame, Sector=sectors, Input=inputs)
     return pl.concat(sim.fit_iter(graph), how="diagonal").with_columns(
         id=pl.col("agent").str.extract(r"#(.*)>$")
@@ -188,7 +186,7 @@ def test_sparql_and_jax_agree_on_canvas():
     graph and in JAX from the same opening frames."""
     ticks = 6
     opening, sectors = firm.opening_quarter(MIXED, NETWORK, EDGES)
-    sim = RDFSimulator(rules=CANVAS, params=TAYLOR, n_periods=ticks, udfs=UDFS)
+    sim = RDFSimulator(rules=CANVAS, params=TAYLOR, n_periods=ticks)
     graph = world(Firm=opening, Sector=sectors, Input=EDGES, CentralBank=BANK)
     *_, last = sim.fit_iter(graph)
     last = last.with_columns(id=pl.col("agent").str.extract(r"#(.*)>$"))

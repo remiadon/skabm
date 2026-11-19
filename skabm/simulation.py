@@ -6,7 +6,7 @@ advanced in place.  How the agents got into it — ``skabm.template`` and
 ``Model.map``, a deserialized file, another system — is not the simulator's business.
 
     world = Model()
-    world.map(template.firm, firms.with_iri())
+    world.map(template.firm, firms)
     RDFSimulator(rules, params=params, n_periods=12).fit(world)
 
 The world is the opening state, starting values included: what happens before the first
@@ -42,7 +42,6 @@ from collections.abc import Callable, Iterator, Sequence
 from functools import cache
 
 import polars as pl
-import polars_random as pr
 import sympy as sp
 from maplib import Model
 from sklearn.base import BaseEstimator
@@ -50,7 +49,7 @@ from sklearn.base import BaseEstimator
 from skabm.behaviour import defaults
 from skabm.behaviour.learning import consumed, sac
 from skabm.dsl import is_rule, sparql
-from skabm.sparql import _PREFIXES, DEF_NS, EX_NS, register_polars_random
+from skabm.sparql import _PREFIXES, DEF_NS, EX_NS
 
 
 def rule_name(rule, index: int) -> str:
@@ -95,11 +94,8 @@ def _inject_metadata(model: Model, rules: Sequence) -> None:
     columns = ["subject", "predicate", "object"]
     if links:
         model.map_triples(pl.DataFrame(links, schema=columns, orient="row"))
-    if sources:
-        from rdflib import Literal
-
-        frame = pl.DataFrame(sources, schema=columns, orient="row")
-        model.map_triples(frame.with_columns(pl.col("object").map_elements(Literal)))
+    if sources:  # plain strings: literals
+        model.map_triples(pl.DataFrame(sources, schema=columns, orient="row"))
 
 
 _RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
@@ -159,21 +155,6 @@ class RDFSimulator(BaseEstimator):
         When True, ``fit``/``fit_iter`` continue ticking a model that already
         exists — ``model_``, or the one passed as ``X`` — instead of rebuilding
         and re-initialising it.
-    udfs : Sequence[Callable[[Model], None]]
-        Registrars called on ``model_`` before mapping, each installing SPARQL
-        UDFs via ``Model.add_udf``.  SPARQL's built-in function set is fixed and
-        small, so a rule needing anything beyond it (a random draw, ``exp``)
-        depends on a registrar having run first — which makes *which UDFs exist*
-        a property of the rule set, exactly like the rules themselves, and
-        therefore a hyperparameter rather than a hard-coded call.  Defaults to
-        ``pr:uniform`` / ``pr:normal`` for the Poledna rules.  Schelling needs only
-        ``rules.register_polars_random``; the labour-market rules additionally
-        need ``rules.register_math`` (as ``labour_market``'s do).
-    random_seed : int | None
-        When set, ``pr.set_random_seed`` is called at the start of each
-        ``fit``/``fit_iter`` so the ``pr:uniform`` / ``pr:normal`` SPARQL UDFs
-        (registered on ``model_`` via ``rules.register_polars_random``) draw a
-        reproducible sequence.  Leave None for entropy-seeded stochastic runs.
     learner : Callable[[str, str, str], dict] | None
         ``(agg, class, predicate) -> rule``, called once per signal the rules read
         (``ex:sig__<agg>__<Class>__<pred>``, ``learning.consumed``).
@@ -199,16 +180,12 @@ class RDFSimulator(BaseEstimator):
         params: dict | None = None,
         n_periods: int = 12,
         warm_start: bool = False,
-        udfs: Sequence[Callable[[Model], None]] = (register_polars_random,),
-        random_seed: int | None = None,
         learner: Callable[[str, str, str], dict] | None = sac,
     ):
         self.rules = rules
         self.params = params
         self.n_periods = n_periods
         self.warm_start = warm_start
-        self.udfs = udfs
-        self.random_seed = random_seed
         self.learner = learner
         self.model_ = Model()
         self.meta_ = Model()
@@ -230,7 +207,6 @@ class RDFSimulator(BaseEstimator):
         """
         self.model_ = Model() if world is None else world
         self.meta_ = Model()
-        self._register_udfs()
         rules_text = "\n".join(rules)
         for klass in sorted(self._classes()):
             if f"ex:{klass}" not in rules_text:
@@ -259,16 +235,13 @@ class RDFSimulator(BaseEstimator):
                 f"X is a maplib Model, not {type(X).__name__}: map populations into "
                 "one with skabm.template and Model.map, then pass the model."
             )
-        if self.random_seed is not None:
-            pr.set_random_seed(self.random_seed)
         merged = {**defaults(), **(self.params or {})}
         rules = [sparql(rule, merged) for rule in self.rules]
         self._consumed = consumed(self.rules)
         if self.warm_start:
             if X is not None:
                 self.model_ = X
-            self._register_udfs()
-            self._bind_graph()
+                self._bind_graph()
         else:
             self._cold_start(X, rules)
         for _ in range(self.n_periods):
@@ -277,15 +250,6 @@ class RDFSimulator(BaseEstimator):
             self._tick += 1
             self._learn()
             yield _extract(self.model_).with_columns(t=pl.lit(self._tick))
-
-    def _register_udfs(self) -> None:
-        """Install every UDF registrar in ``self.udfs`` on ``model_``.
-
-        That is the seam a researcher's own routine arrives through: an ordinary
-        ``Model.add_udf`` callable, named in their SPARQL like any other function.
-        """
-        for register in self.udfs:
-            register(self.model_)
 
     def _learn(self) -> None:
         """Run the learners on this period, so the next tick's rules read forecasts

@@ -8,8 +8,7 @@ calibration layer here — the network is synthetic and the occupation frame is
 seeded by `labour_market.occupations`.
 
 The rules need `math:exp` (the urn-ball matching function and the S-curve are
-both transcendental), which arrives through the `udfs=` hyperparameter as
-`UDFS`.
+both transcendental), which maplib has built in.
 
 Covered: the two conservation identities that pin the transcription of eqs.
 13-17 (labour force constant, urn-ball hire count), convergence to a steady
@@ -31,7 +30,7 @@ from skabm.behaviour.labour_market import (
     reallocate_demand,
 )
 from skabm.simulation import RDFSimulator
-from skabm.sparql import _PREFIXES, register_math, register_polars_random
+from skabm.sparql import _PREFIXES
 
 # one step, the order of the paper's Methods; the rules call math:exp
 RULES = [
@@ -43,7 +42,6 @@ RULES = [
     labour_market.job_finding,
     labour_market.stock_flow_clearing,
 ]
-UDFS = (register_polars_random, register_math)
 
 NEVER = 1e6  # shock_start far enough away that the S-curve stays dormant
 
@@ -80,7 +78,6 @@ def market(n: int = 8, employment: float = 1000.0, **overrides):
     sim = RDFSimulator(
         rules=RULES,
         params={"shock_start": NEVER, **overrides.pop("params", {})},
-        udfs=UDFS,
         **overrides,
     )
     return sim, world(Occupation=occ, Edge=ring(n), Clock=clock())
@@ -244,7 +241,6 @@ def shock_outcome(edges: pl.DataFrame, n: int) -> tuple[dict, dict]:
     sim = RDFSimulator(
         rules=RULES,
         params={"shock_start": NEVER},
-        udfs=UDFS,
         n_periods=60,
     )
     *_, opening = sim.fit_iter(world(Occupation=occ, Edge=edges, Clock=clock()))
@@ -284,13 +280,3 @@ def test_network_structure_decides_what_the_shock_costs():
     # aggregate demand never moved, so nothing was destroyed — this is mismatch
     for before, after in ((before_seg, after_seg), (before_open, after_open)):
         assert after["e"] + after["u"] == pytest.approx(before["e"] + before["u"])
-
-
-def test_labour_rules_need_the_math_udf():
-    # math:exp is not a SPARQL built-in and not in the default registrar set;
-    # the rules that need it fail loudly rather than silently, which is what
-    # makes `udfs` a hyperparameter worth having.
-    sim, graph = market(n=4, n_periods=1)
-    sim.set_params(udfs=())
-    with pytest.raises(Exception, match="(?i)function"):
-        sim.fit(graph)

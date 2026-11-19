@@ -40,7 +40,7 @@ the paper. There is no hosting budget to fit: size the run to what the question 
    - JAX, `jax.jit(dsl.jax_tick(RULES))` stepped from `dsl.arrays(frames, RULES)`: for
      large populations, or when gradients matter.
    - SPARQL, `RDFSimulator` (maplib skill): when the rules need `total_by`,
-     `running_sum` or `pick`, or the user wants to query or edit the world as a graph.
+     `running_sum`, `pick` or `sum_where`, or the user wants to query or edit the world as a graph.
 5. **Calibrate** the parameters still free (step 2) to the aggregates the user wants
    reached, on the frozen population: identify, then search
    ([calibration.md](calibration.md), Parameters). Skip it when every value is published

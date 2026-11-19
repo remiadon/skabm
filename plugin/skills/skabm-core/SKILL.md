@@ -35,6 +35,9 @@ in `behaviour.firm` and `behaviour.macro`, composed and tested in
    Reuse a field that means the same thing; add a missing one to the class's
    `_agent(...)` call, with a `doc` (a test requires one per field); a new class is a new
    `_agent(...)` added to `TEMPLATES`. Templates are skabm's, never a user's. A field no rule writes is `required`.
+   Settle the classes before the rules: a class is a kind of thing in the world, and a
+   field another determines (a link's areas, from its `geometry`) is not declared, a rule
+   derives it (`sum_where` with `intersects`).
 4. **Write the behaviours** (anatomy below): first look for the mechanism in
    `skabm/behaviour` and reuse it, with the paper's values passed by name. A new
    mechanism goes into the module of the agent it updates, named for what it does. Then
@@ -69,18 +72,21 @@ reprice = {Firm.price: Firm.price * (1 + vat_rate)}  # a rule: fields of ONE cla
 - `total(e)`, `mean(e)`: over every agent of `e`'s class, 0 when there is none.
 - `sp.Max`, `sp.Min`, `sp.Piecewise((value, condition), ..., (value, True))` with
   conditions joined by `&`, `|`, `~` and equality as `sp.Eq` (Python's `==` is silently
-  False); `sp.exp`, `sp.log` are SPARQL UDFs: `RDFSimulator(udfs=(register_math,))`.
+  False); `sp.exp`, `sp.log` and non-integer powers compile to maplib's `math:` functions.
 - `coalesce(a, b, ...)`: the first that exists, the one way to handle a missing link or
   an unset field.
 - `lag(e)`: `e` one step ago. `Normal("eps", 0, sigma)`, `Uniform("u", 0, 1)`: a fresh
-  draw per agent (the default `register_polars_random` UDFs; seed with `random_seed=`).
+  draw per agent, SPARQL's `RAND()` (normals by Box–Muller); it takes no seed, so a run
+  is reproducible in distribution only.
 - `expect("SUM" | "AVG", "Class", "field")`: the learned forecast of that aggregate's
   growth, SAC learning (Hommes & Zhu 2014) that the simulator runs after every tick.
 - `node("name", "field")`: a field of one named node; a rule keyed by such fields
   updates that node alone.
 - `total_by(Class.key, e)`, `running_sum(Class.order, e, Class.key)`,
   `pick(Other, where, order)`: shared keys, cumulative sums by rank, one-to-one matching.
-  SPARQL only: `jax_tick` refuses them by name.
+- `sum_where(Other, test, e)`: `e` summed over the `Other` agents meeting `test`, which
+  reads both, e.g. `intersects(Link.geometry, Area.geometry)` (GeoSPARQL, maplib EE).
+  These four are SPARQL only: `jax_tick` refuses them by name.
 
 ## Anatomy
 
@@ -132,7 +138,7 @@ RULES = [firm.adaptive_output, firm.adaptive_price, household.income_by_status, 
 - **Compile** each rule: `dsl.sparql(rule, {**defaults(), **params})` raises on a rule
   it cannot place (a field read where no link reaches it, a missing parameter).
 - **Run** on a tiny world mapped the way a user does (`tests/worlds.py`'s `world()`):
-  `run = pl.concat(RDFSimulator(rules=rules, params=..., udfs=...).fit_iter(world))`.
+  `run = pl.concat(RDFSimulator(rules=rules, params=...).fit_iter(world))`.
 - **Run long**, 40 steps or more, and look for NaN, negative prices, runaway ratios. A
   rule set can match the paper and still diverge; report it rather than add an
   unsourced clamp.

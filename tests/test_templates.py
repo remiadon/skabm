@@ -23,7 +23,7 @@ FIRMS = pl.DataFrame(
         "margin": [0.1, 0.2],
         "size": [3.0, 4.0],
     }
-).with_iri()
+)
 
 
 def predicates(model) -> set:
@@ -67,19 +67,25 @@ def test_any_float_width_joins_and_an_integer_is_refused_by_name():
         Model().map(template.firm, FIRMS.with_columns(pl.col("size").cast(pl.Int64)))
 
 
-def test_with_iri_mints_ids_by_position_when_a_frame_has_none():
-    minted = pl.DataFrame({"x": [1.0, 2.0]}).with_iri(prefix="cell_")
-    assert minted["id"].to_list() == [EX_NS + "cell_0", EX_NS + "cell_1"]
-    # an existing id is prefixed, never replaced; an Enum or int id is fine too
-    kept = pl.DataFrame({"id": [7], "link": pl.Series(["a"], dtype=pl.Enum(["a"]))})
-    assert kept.with_iri("link").row(0) == (EX_NS + "7", EX_NS + "a")
+def test_the_template_mints_ids_and_links_from_plain_values():
+    """An int, a string or an Enum id is ``ex:`` + its text, wherever it is named."""
+    model = Model()
+    model.map(template.firm, FIRMS.with_columns(id=pl.Series([7, 8])))
+    links = pl.DataFrame(
+        {"id": [7], "neighbor": pl.Series(["a"], dtype=pl.Enum(["a"]))}
+    )
+    model.map(template.links("neighbor"), links)
+    edge = model.query(
+        "PREFIX def:<urn:maplib_default:> SELECT ?f ?n WHERE { ?f def:neighbor ?n }"
+    )
+    assert edge.row(0) == (f"<{EX_NS}7>", f"<{EX_NS}a>")
 
 
 def test_a_declared_link_needs_no_mapping_order():
     """``employer`` is declared, so it is an edge however late the firms go in."""
     households = pl.DataFrame(
         {"id": ["hh_0", "hh_1"], "psi": [0.9, 0.9], "employer": ["firm_0", None]}
-    ).with_iri("employer")
+    )
     model = Model()
     model.map(template.household, households)
     model.map(template.firm, FIRMS)
@@ -98,7 +104,7 @@ def test_an_undeclared_link_is_named_not_guessed():
     model.map(template.firm, FIRMS)
     model.map(
         template._agent("Auditor", columns={"audits": LINK}),
-        auditors.with_iri("audits"),
+        auditors,
     )
     edge = model.query(
         f"PREFIX def:<urn:maplib_default:> PREFIX ex:<{EX_NS}> "

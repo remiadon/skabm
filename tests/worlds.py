@@ -1,6 +1,6 @@
-"""The graph a test simulates, built the way a user would: template, ``with_iri``, ``Model.map``."""
+"""The graph a test simulates, built the way a user would: a template and ``Model.map``."""
 
-from maplib import Model, RDFType
+from maplib import Model
 
 from skabm.behaviour import firm, household, macro
 from skabm.template import LINK, TEMPLATES, _agent
@@ -32,10 +32,5 @@ def world(links: tuple = (), **populations) -> Model:
                 c: LINK if c in links else df.schema[c] for c in df.columns if c != "id"
             },
         )
-        declared = [
-            p.variable.name
-            for p in template.parameters
-            if p.rdf_type == RDFType.IRI and p.variable.name in df.columns
-        ]
-        model.map(template, df.with_iri(*(c for c in declared if c != "id")))
+        model.map(template, df)
     return model

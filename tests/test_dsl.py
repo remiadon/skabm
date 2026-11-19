@@ -30,6 +30,7 @@ from skabm.dsl import (
     DSLError,
     arrays,
     coalesce,
+    intersects,
     jax_tick,
     lag,
     mean,
@@ -37,10 +38,11 @@ from skabm.dsl import (
     pick,
     sparql,
     sum_over,
+    sum_where,
     total,
 )
 from skabm.space import moore_neighbors
-from skabm.sparql import _PREFIXES, register_math, register_polars_random
+from skabm.sparql import _PREFIXES
 
 jax.config.update("jax_enable_x64", True)
 
@@ -159,8 +161,8 @@ def test_a_sum_in_a_condition_stays_a_sum():
     traders = trader.lattice(4, seed=0)
     around = moore_neighbors(traders, torus=True)
     world = Model()
-    world.map(template.trader, traders.with_iri("market"))
-    world.map(template.links("neighbor"), around.with_iri("neighbor"))
+    world.map(template.trader, traders)
+    world.map(template.links("neighbor"), around)
     world.update(sparql({Trader.demand: crowd}))
     got = world.query(_PREFIXES + "SELECT ?t ?d WHERE { ?t def:demand ?d }")
     want = (
@@ -182,30 +184,50 @@ def test_jax_refuses_what_it_cannot_shape():
     with pytest.raises(DSLError, match="no JAX form"):
         jax_tick([person.relocate])  # pick has no fixed-shape form yet
     with pytest.raises(DSLError, match="no JAX form"):
-        jax_tick([commuter.area_traffic])  # a scatter over a many-valued link
+        jax_tick(
+            [commuter.area_traffic]
+        )  # a sum over the links meeting a GeoSPARQL test
+
+
+def test_sum_where_filters_the_other_class_on_a_test_reading_both():
+    Link, Area = Agents("Link"), Agents("Area")
+    near = intersects(Link.geometry, Area.geometry)
+    text = sparql({Area.vkt: sum_where(Link, near, Link.flow)})
+    assert "FILTER(geof:sfIntersects(?w1__geometry, ?this__geometry))" in text
+    assert "GROUP BY ?this" in text
+    with pytest.raises(DSLError, match="not its own class"):
+        sparql({Area.vkt: sum_where(Area, near, Area.vkt)})
 
 
 def test_a_draw_is_bound_once_however_often_it_is_read():
     """Two fields written from one draw get the same number, in both backends."""
     eps = Normal("eps", 0, sp.Symbol("sigma"))
     rule = {Firm.output: eps, Firm.price: eps}
-    assert sparql(rule, {"sigma": 1.0}).count("pr:normal") == 1
+    assert sparql(rule, {"sigma": 1.0}).count("RAND()") == 2  # Box–Muller's two
     share = {Firm.margin: Uniform("u", 0.2, 0.4)}
-    assert "pr:uniform" in sparql(share)
+    assert sparql(share).count("RAND()") == 1
 
+    n = 4000
     world = Model()
-    register_polars_random(world)
     world.map(
         template.firm,
         pl.DataFrame(
-            {"id": ["f"], "alpha": [1.0], "margin": [0.1], "size": [1.0]}
-        ).with_iri(),
+            {
+                "id": [f"f{i}" for i in range(n)],
+                "alpha": [1.0] * n,
+                "margin": [0.1] * n,
+                "size": [1.0] * n,
+            }
+        ),
     )
     world.update(sparql(rule, {"sigma": 1.0}))
-    row = world.query(
+    rows = world.query(
         _PREFIXES + "SELECT ?y ?p WHERE { ?f def:output ?y ; def:price ?p }"
     )
-    assert row["y"][0] == row["p"][0]
+    assert (rows["y"] == rows["p"]).all()
+    # a standard normal: mean 0 and sd 1, to well within 5 standard errors
+    assert abs(rows["y"].mean()) < 5 / n**0.5
+    assert abs(rows["y"].std() - 1) < 5 / (2 * n) ** 0.5
 
     state = {"Firm": {"alpha": jax.numpy.ones(3)}}
     with pytest.raises(ValueError, match="key"):
@@ -246,8 +268,7 @@ def test_every_node_prints_the_same_value_in_both_backends():
         }
     )
     world = Model()
-    register_math(world)
-    world.map(template.firm, firms.with_iri())
+    world.map(template.firm, firms)
     world.update(sparql(rule, {}))
     written = [str(field).split(".")[1] for field in rule]
     graph = world.query(

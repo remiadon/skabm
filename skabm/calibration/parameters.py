@@ -88,10 +88,11 @@ def simulator_model(
         Base parameters the search perturbs, laid over
         ``skabm.behaviour.defaults()``.
     **simulator_kwargs
-        Passed to ``RDFSimulator``: ``rules``, required, and ``udfs``, ...
-        ``n_periods``, ``random_seed`` and ``warm_start`` are owned by the
-        returned callable and rejected here: black-it supplies the first two per
-        call, and a warm start would leak one candidate's state into the next.
+        Passed to ``RDFSimulator``: ``rules``, required, and ``learner``.
+        ``n_periods`` and ``warm_start`` are owned by the returned callable and
+        rejected here: black-it supplies the first per call, and a warm start
+        would leak one candidate's state into the next.  Its ``seed`` seeds
+        nothing: maplib's ``RAND()`` takes none.
 
     Returns
     -------
@@ -117,7 +118,7 @@ def simulator_model(
     from skabm.dsl import _Rule
     from skabm.simulation import RDFSimulator
 
-    owned = {"n_periods", "random_seed", "warm_start"} & set(simulator_kwargs)
+    owned = {"n_periods", "warm_start"} & set(simulator_kwargs)
     if owned:
         raise ValueError(
             f"{sorted(owned)} are set per call by the returned model, not here: "
@@ -141,7 +142,6 @@ def simulator_model(
         sim = RDFSimulator(
             params={**base, **dict(zip(free, (float(v) for v in theta)))},
             n_periods=int(N),
-            random_seed=int(seed),
             **simulator_kwargs,
         )
         rows: list[list[float]] = []

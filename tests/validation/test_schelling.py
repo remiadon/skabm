@@ -5,11 +5,11 @@ the Moore neighbourhood and the Person population are data (`moore_neighbors`,
 `settle`), and `RULES` advances the world.  There is no Eurostat access and no
 calibration layer here.
 
-Randomness comes from `settle(seed=)` and the `pr:uniform` SPARQL UDF, which
-`RDFSimulator(random_seed=)` pins, so a whole run is reproducible to the last digit.
+Randomness comes from `settle(seed=)` and SPARQL's `RAND()`, which takes no seed:
+a run is reproducible in distribution, not to the last digit.
 
 Covered: settlement, one-person-per-cell (the rank-matched move), the core
-segregation result, reproducibility, and the swap to points in continuous space.
+segregation result, and the swap to points in continuous space.
 """
 
 import polars as pl
@@ -50,15 +50,14 @@ def grid(size: int) -> pl.DataFrame:
 def town(cells: pl.DataFrame, neighbors: pl.DataFrame, seed: int = 0) -> Model:
     """The cells, their neighbour links and the people settled on them."""
     model = world(links=("location",), Cell=cells, Person=settle(cells, seed=seed))
-    model.map(template.links("neighbor"), neighbors.with_iri("neighbor"))
+    model.map(template.links("neighbor"), neighbors)
     return model
 
 
-def simulator(n_periods: int, seed: int = 0) -> RDFSimulator:
+def simulator(n_periods: int) -> RDFSimulator:
     return RDFSimulator(
         rules=RULES,
         n_periods=n_periods,
-        random_seed=seed,
     )
 
 
@@ -107,22 +106,9 @@ def test_segregation_rises_and_converges():
     assert min(unhappy) == 0  # reaches a configuration with nobody unhappy
 
 
-def test_reproducible_under_random_seed():
-    # settle(seed=) and random_seed pin the whole trajectory; another seed changes it.
-    def seg_path(seed: int) -> list[float]:
-        world = town(grid(10), moore_neighbors(grid(10)), seed)
-        return [
-            round(row["share_similar"].mean(), 6)
-            for row in simulator(10, seed).fit_iter(world)
-        ]
-
-    assert seg_path(0) == seg_path(0)
-    assert seg_path(0) != seg_path(1)
-
-
 def test_geo_variant_plugs_in():
     # Swapping the lattice for points in continuous space changes only the
-    # neighbour links (geo_neighbors) and the coordinate column: settle, the update
+    # neighbour links (the geo_neighbors update) and the coordinate column: settle, the update
     # rules and RDFSimulator are reused verbatim, and segregation still rises.
     pr.set_random_seed(0)  # reproducible point positions
     cells = (
@@ -136,11 +122,10 @@ def test_geo_variant_plugs_in():
         )
         .drop("x", "y")
     )
+    model = world(links=("location",), Cell=cells, Person=settle(cells, seed=0))
+    model.update(geo_neighbors())
     sim = simulator(15)
-    seg = [
-        row["share_similar"].mean()
-        for row in sim.fit_iter(town(cells, geo_neighbors(cells)))
-    ]
+    seg = [row["share_similar"].mean() for row in sim.fit_iter(model)]
     neighbours = sim.model_.query(
         _PREFIXES + "SELECT (COUNT(*) AS ?n) WHERE { ?c def:neighbor ?c2 }"
     )["n"][0]

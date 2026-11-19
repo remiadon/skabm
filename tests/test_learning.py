@@ -36,7 +36,7 @@ FIRMS = pl.DataFrame(
         "margin": [0.1, 0.05],
         "liquidity": [10.0, 10.0],
     }
-).with_iri()
+)
 OPENING = 900.0 + 3600.0  # SUM of output at t=0
 
 
@@ -158,7 +158,7 @@ def test_expectations_are_learned_end_to_end_from_an_empty_history(params, shock
     flat = output(RDFSimulator(POLEDNA, params=params, n_periods=5))
     assert flat["output"].to_list() == [OPENING] * 5
 
-    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=10, random_seed=7)
+    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=10)
     levels = [OPENING, *output(sim)["output"]]
     published = sim.model_.query(
         f"{_PREFIX} SELECT ?f WHERE {{ ex:sig__SUM__Firm__output def:forecast ?f }}"

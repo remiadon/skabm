@@ -31,9 +31,9 @@ CAL_HH = pl.DataFrame(
 
 def cal_world() -> Model:
     world = Model()
-    world.map(template.firm, CAL_FIRMS.with_iri())
+    world.map(template.firm, CAL_FIRMS)
     households = opening_balance(CAL_HH, CAL_FIRMS, total_deposits=4.0e5)
-    world.map(template.household, households.with_iri("employer"))
+    world.map(template.household, households)
     return world
 
 
@@ -101,7 +101,7 @@ def test_early_stopping_preserves_the_shape_contract(cal_params):
     ran = diverged.ticks_
     assert (out[ran - 1] == out[-1]).all()  # the tail is the carried last row
 
-    # a criterion that never fires costs nothing and changes nothing
+    # a criterion that never fires runs every tick
     never = simulator_model(
         cal_world,
         rules=POLEDNA,
@@ -110,7 +110,7 @@ def test_early_stopping_preserves_the_shape_contract(cal_params):
         params=cal_params,
         stop=lambda rows: False,
     )
-    assert (never([0.9], 40, 0) == _model(cal_params)([0.9], 40, 0)).all()
+    assert never([0.9], 40, 0).shape == (40, 2)
     assert never.ticks_ == 40
 
 

@@ -11,14 +11,13 @@ the centre emptied of cars, and a mode shift that is partial because the bypass 
 
 import polars as pl
 import pytest
-from maplib import Model
+from maplib import IndexingOptions, Model
 
 from skabm import template
 from skabm.behaviour import commuter
 from skabm.behaviour.commuter import MODES, pedestrianize, routes
 from skabm.simulation import RDFSimulator
-from skabm.space import area_membership
-from skabm.sparql import _PREFIXES, register_math, register_polars_random
+from skabm.sparql import _PREFIXES
 
 # one morning; routes come from routes(), not from a rule
 RULES = [
@@ -35,7 +34,6 @@ RULES = [
     commuter.commuter_state,
     commuter.area_traffic,
 ]
-UDFS = (register_polars_random, register_math)
 
 #        W ---- A ====== C ====== B ---- E        centre street, 50 km/h
 #                \     [Area]    /
@@ -108,20 +106,10 @@ SHARES = {"car": 0.8, "bus": 0.2}
 PARAMS = {"peak_factor": 1.5}  # few agents, a real jam
 
 
-def car_links(model: Model) -> pl.DataFrame:
-    """The network as the graph says it is now — the single source of truth."""
-    state = model.query(
-        _PREFIXES
-        + "SELECT ?l ?car ?time WHERE { ?l a ex:Link ; def:car ?car ; def:time ?time }"
-    ).select(id=pl.col("l").str.extract(r"#(\w+)>"), car="car", time="time")
-    return LINKS.drop("car").join(state, on="id").filter(pl.col("car") > 0)
-
-
-def choice_set(
-    links: pl.DataFrame, cost: str = "t0"
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    car, car_via = routes(links, NODES, ZONES, ODS, MODES["car"], cost)
-    bus, bus_via = routes(LINKS, NODES, ZONES, ODS, MODES["bus"])
+def choice_set(world: Model, cost: str = "t0") -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Car and bus routes on the network as the graph says it is now."""
+    car, car_via = routes(world, NODES, ZONES, ODS, MODES["car"], cost)
+    bus, bus_via = routes(world, NODES, ZONES, ODS, MODES["bus"])
     found = pl.concat([car, bus]).with_columns(
         option=pl.format("{}_{}", "od", pl.col("mode").cast(pl.Int8)),
         time=pl.col("time"),
@@ -129,8 +117,18 @@ def choice_set(
     return found, pl.concat([car_via, bus_via])
 
 
+def roads() -> Model:
+    """The links and the centre, on a spatially indexed world (GeoSPARQL)."""
+    world = Model(indexing_options=IndexingOptions(geo=True))
+    world.map(template.link, LINKS)
+    areas = pl.DataFrame({"id": ["centre"], "name": ["Centre"], "geometry": [CENTRE]})
+    world.map(template.area, areas)
+    return world
+
+
 def town(n: int = 60) -> tuple[Model, pl.DataFrame]:
-    found, via = choice_set(LINKS.filter(pl.col("car") > 0))
+    world = roads()
+    found, via = choice_set(world)
     options = pl.DataFrame(
         [
             (f"{od}_{int(MODES[m])}", od, MODES[m], s)
@@ -153,15 +151,10 @@ def town(n: int = 60) -> tuple[Model, pl.DataFrame]:
             weight=pl.lit(10.0),
         )
     )
-    world = Model()
-    world.map(template.link, LINKS.with_iri("src", "dst"))
-    areas = pl.DataFrame({"id": ["centre"], "name": ["Centre"], "geometry": [CENTRE]})
-    world.map(template.area, areas.with_iri())
-    world.map(template.links("area"), area_membership(LINKS, areas).with_iri("area"))
-    world.map(template.option, options.with_iri())
-    world.map(template.route, found.with_iri("option"))
-    world.map(template.via, via.with_iri("via"))
-    world.map(template.commuter, commuters.with_iri("route"))
+    world.map(template.option, options)
+    world.map(template.route, found)
+    world.map(template.via, via)
+    world.map(template.commuter, commuters)
     return world, found
 
 
@@ -169,9 +162,7 @@ def simulator(n_periods: int, anchor: float = 1.0) -> RDFSimulator:
     return RDFSimulator(
         rules=RULES,
         params={**PARAMS, "anchor": anchor},
-        udfs=UDFS,
         n_periods=n_periods,
-        random_seed=0,
     )
 
 
@@ -179,7 +170,7 @@ def query(model: Model, body: str) -> pl.DataFrame:
     return model.query(_PREFIXES + body)
 
 
-def test_a_link_belongs_to_the_areas_it_touches():
+def test_closing_an_area_closes_the_links_it_intersects():
     square = "POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))"
     cases = {
         "POINT(5 5)": True,
@@ -189,23 +180,42 @@ def test_a_link_belongs_to_the_areas_it_touches():
         "LINESTRING(-5 5, 15 5)": True,  # both ends out, crosses through
         "LINESTRING(11 11, 20 20)": False,
     }
-    links = pl.DataFrame({"id": list(cases), "geometry": list(cases)})
-    inside = area_membership(links, pl.DataFrame({"id": ["sq"], "geometry": [square]}))
-    assert set(inside["id"]) == {g for g, hit in cases.items() if hit}
+    ids = {f"l{i}": g for i, g in enumerate(cases)}
+    links = pl.DataFrame({"id": list(ids), "geometry": list(cases)}).with_columns(
+        src=pl.lit("a"),
+        dst=pl.lit("b"),
+        length=1.0,
+        t0=1.0,
+        capacity=1.0,
+        car=1.0,
+        busway=0.0,
+    )
+    world = Model(indexing_options=IndexingOptions(geo=True))
+    world.map(template.link, links)
+    world.map(
+        template.area,
+        pl.DataFrame({"id": ["sq"], "name": ["Square"], "geometry": [square]}),
+    )
+    world.update(pedestrianize(areas=["Square"]))
+    inside = query(world, "SELECT ?l WHERE { ?l def:car 0e0 }")["l"]
+    assert {ids[iri.rsplit("#", 1)[1].rstrip(">")] for iri in inside} == {
+        g for g, hit in cases.items() if hit
+    }
 
 
 def test_a_closed_area_is_reached_on_foot():
     # without the centre street, the centre zone's nearest car node is A or B,
     # 1 km away: the route drives there and walks the rest
-    open_ = LINKS.filter(pl.col("car") > 0, ~pl.col("name").eq("Rue du Centre"))
-    found, via = routes(open_, NODES, ZONES, ODS, MODES["car"])
+    world = roads()
+    world.update(pedestrianize(streets=["Rue du Centre"]))
+    found, via = routes(world, NODES, ZONES, ODS, MODES["car"])
     to_centre = found.filter(pl.col("od") == "west_centre").row(0, named=True)
     assert to_centre["extra"] == pytest.approx(
         (100 + 1000 + 50 / 1000 * 0) / 1.3, rel=0.01
     )
     assert set(via.filter(pl.col("id") == to_centre["id"])["via"]) == {"WA"}
     # a path found again is the same route: same id, same rank
-    assert routes(open_, NODES, ZONES, ODS, MODES["car"])[0].equals(found)
+    assert routes(world, NODES, ZONES, ODS, MODES["car"])[0].equals(found)
 
 
 def test_census_shares_hold_while_anchored():
@@ -254,7 +264,6 @@ def test_closing_the_centre():
     RDFSimulator(
         rules=RULES,
         params=PARAMS,
-        udfs=UDFS,
         n_periods=0,
     ).fit(by_street)
     by_street.update(pedestrianize(streets=["Rue du Centre"]))
@@ -265,9 +274,9 @@ def test_closing_the_centre():
     ) == set(closed)
 
     # new routes against the graph as edited, on today's congested times
-    found, via = choice_set(car_links(sim.model_), cost="time")
-    sim.model_.map(template.route, found.with_iri("option"))
-    sim.model_.map(template.via, via.with_iri("via"))
+    found, via = choice_set(sim.model_, cost="time")
+    sim.model_.map(template.route, found)
+    sim.model_.map(template.via, via)
 
     sim.set_params(warm_start=True, n_periods=10, params={**PARAMS, "anchor": 0.0})
     after = series(sim.fit_iter())

@@ -15,7 +15,9 @@ The graph needs what arithmetic cannot say:
 * ``sum_over(link, e)`` sums ``e`` over the agents a link relates to this one;
 * ``total(e)`` / ``mean(e)`` run over every agent of ``e``'s class;
 * ``total_by``, ``running_sum`` and ``pick`` sum over the agents sharing a key and up to
-  a rank, and choose an agent: SPARQL only, so far.
+  a rank, and choose an agent; ``sum_where(Link, test, e)`` sums over the agents of a
+  class meeting a test that reads both, such as ``intersects(a, b)``, GeoSPARQL's
+  (maplib EE): SPARQL only, so far.
 
 ``coalesce(a, b, ...)`` is the first of its arguments that exists: inside it a link
 may be missing and a field unset.  ``node(subject, field)`` is a field of one named
@@ -25,8 +27,9 @@ node: a rule whose keys are such fields updates that node alone (``learning.sac`
 
 The SPARQL printer brackets every operation (maplib groups ``a - b + c`` from the
 right), writes every number as a double, defaults every sum with ``COALESCE``
-(``IF(BOUND)`` turns into a struct column on an empty result), and binds each draw once
-(an inline draw re-draws on every row of a join).  JAX is ``sympy.lambdify``, handed the
+(``IF(BOUND)`` turns into a struct column on an empty result), and binds each draw,
+``RAND()`` or Box–Muller over two, once (inline, it re-draws on every row of a join).
+Sums by key, by rank and ``pick`` are window functions (``SUM``/``ROW_NUMBER() OVER``).  JAX is ``sympy.lambdify``, handed the
 graph functions.
 """
 
@@ -39,6 +42,7 @@ from functools import reduce
 
 import sympy as sp
 from sympy.core.symbol import Str
+from sympy.logic.boolalg import BooleanFunction
 from sympy.stats import Normal, Uniform
 from sympy.stats.crv_types import NormalDistribution, UniformDistribution
 from sympy.stats.rv import RandomSymbol
@@ -126,8 +130,23 @@ class pick(_Scoped):
     nargs = 3
 
 
-OPERATORS = (gather, total, mean, sum_over, total_by, running_sum, pick)
-RELATIONAL = (sum_over, total_by, running_sum, pick)
+class sum_where(_Scoped):
+    """``sum_where(Link, test, e)``: the sum of ``e`` over the agents of that class
+    meeting ``test``, which reads both agents, told apart by class:
+    ``sum_where(Link, intersects(Link.geometry, Area.geometry), Link.flow)``."""
+
+    nargs = 3
+
+
+class intersects(BooleanFunction):
+    """``intersects(Link.geometry, Area.geometry)``: the two WKT geometries share a
+    point, GeoSPARQL's ``geof:sfIntersects`` (maplib EE)."""
+
+    nargs = 2
+
+
+OPERATORS = (gather, total, mean, sum_over, total_by, running_sum, pick, sum_where)
+RELATIONAL = (sum_over, total_by, running_sum, pick, sum_where)
 
 
 def owner(symbol) -> tuple[str, str] | None:
@@ -321,7 +340,7 @@ class _Rule:
                 spread = law.right - law.left
                 swaps[draw] = law.left + spread * Uniform(f"{draw}_", 0, 1)
             else:
-                raise DSLError(f"{draw}: only Normal and Uniform have a UDF")
+                raise DSLError(f"{draw}: only Normal and Uniform are drawn")
         return e.xreplace(swaps)
 
 
@@ -399,12 +418,13 @@ def _arithmetic(e, p, bind) -> str:  # noqa: PLR0911, PLR0912 - one branch per S
             return reduce(_pair("*"), [p(base)] * int(exp))
         if exp.is_Integer:
             return f"(1.0e0 / {p(base**-exp)})"
-        return f"math:exp(({p(exp)} * math:log({p(base)})))"
+        return f"math:pow({p(base)}, {p(exp)})"
     function = {
         sp.exp: "math:exp",
         sp.log: "math:log",
         sp.Abs: "ABS",
         coalesce: "COALESCE",
+        intersects: "geof:sfIntersects",
     }.get(type(e))
     if function:
         return f"{function}({', '.join(map(p, e.args))})"
@@ -463,6 +483,9 @@ class _Where:
         self.alias, self.top = dict(alias or {}), top
         self.required, self.optional, self.binds = [], [], []
         self.reads, self.links, self.names, self.sums = {}, {}, {}, {}
+        self.nodes = {}  # a named node's IRI -> the variable VALUES binds it to
+        self.under = {}  # an agent -> {field: variable} its OPTIONALs bind (path)
+        self.scalars = []  # one-row subqueries: total and mean
 
     def fresh(self, stem: str) -> str:
         self.query.count += 1
@@ -476,13 +499,26 @@ class _Where:
         return var
 
     def body(self) -> str:
-        return "\n".join(self.required + self.optional + self.binds)
+        values = [f"VALUES {var} {{ {iri} }}" for iri, var in self.nodes.items()]
+        hops = {var for under in self.under.values() for var in under.values()}
+        paths = [self.nested(a) for a in self.under if a not in hops]
+        return "\n".join(
+            values + self.scalars + self.required + paths + self.optional + self.binds
+        )
+
+    def subject(self, agent: str) -> str:
+        """*agent* as a pattern's subject: a named node's IRI becomes a variable bound
+        once by VALUES, since maplib 0.23 plans OPTIONALs sharing no variable in time
+        exponential in their number (12 on one node: 0.2 s)."""
+        if agent.startswith("<") and agent not in self.nodes:
+            self.nodes[agent] = self.fresh("node")
+        return self.nodes.get(agent, agent)
 
     def read(self, agent: str, field: str, maybe: bool = False) -> str:
         if (agent, field) not in self.reads:
             stem = agent.rsplit("#", 1)[-1].strip("?>")  # ?g3, or <...#sig__...>
             var = f"?{'this' if agent == self.query.this else stem}__{field}"
-            pattern = f"{agent} def:{field} {var}"
+            pattern = f"{self.subject(agent)} def:{field} {var}"
             if maybe:  # unbound when missing, which coalesce skips
                 self.optional.append(f"OPTIONAL {{ {pattern} }}")
             else:
@@ -536,6 +572,7 @@ class _Where:
                     total_by: self.by,
                     running_sum: self.running,
                     pick: self.pick,
+                    sum_where: self.where,
                 }.get(type(e))
                 self.sums[e, agent] = (
                     build(e, agent, klass) if build else self.aggregate(e)
@@ -544,18 +581,25 @@ class _Where:
         return _arithmetic(e, lambda a: self.expr(a, agent, klass), self.bind)
 
     def path(self, e, agent: str, klass: str) -> str:
-        """A link path that may be missing: one OPTIONAL, unbound if any hop is."""
-        patterns = []
+        """A link path that may be missing, unbound if any hop is: each hop one
+        OPTIONAL, nested in the last and shared by every field read through it."""
         while isinstance(e, gather):
             field, klass = _target(e.args[0], klass)
-            hop = self.fresh("o")
-            patterns.append(f"{agent} def:{field} {hop} .")
-            agent, e = hop, e.args[1]
-        var = f"{agent}__{owner(e)[1]}"
-        self.optional.append(
-            f"OPTIONAL {{ {' '.join(patterns)} {agent} def:{owner(e)[1]} {var} }}"
+            agent, e = self.maybe(agent, field), e.args[1]
+        return self.maybe(agent, owner(e)[1], f"{agent}__{owner(e)[1]}")
+
+    def maybe(self, agent: str, field: str, var: str = "") -> str:
+        """The variable of *agent*'s *field* in the OPTIONAL nested under *agent*."""
+        under = self.under.setdefault(agent, {})
+        if field not in under:
+            under[field] = var or self.fresh("o")
+        return under[field]
+
+    def nested(self, agent: str) -> str:
+        return " ".join(
+            f"OPTIONAL {{ {agent} def:{field} {var} {self.nested(var)}}}"
+            for field, var in self.under.get(agent, {}).items()
         )
-        return var
 
     def subquery(self, sub: _Where, value: str, group: str = "") -> str:
         """``SUM(value)`` over *sub*'s patterns, per *group*: the default 0 bound."""
@@ -595,63 +639,71 @@ class _Where:
         return self.subquery(sub, sub.expr(inner, agent, klass), agent)
 
     def by(self, e, agent: str, klass: str) -> str:
-        """``total_by``: grouped on the key, joined back on this agent's value of it."""
+        """``total_by``: a window over the class within the key; an agent without
+        one is no member of any group, so the rule skips it."""
         key, inner = e.args
-        mine = self.read(agent, owner(key)[1])
-        sub = _Where(self.query, self.fresh("k"))
-        sub.required.append(f"{sub.agent} a ex:{klass} ; def:{owner(key)[1]} {mine} .")
-        return self.subquery(sub, sub.expr(inner, sub.agent, klass), mine)
+        self.read(agent, owner(key)[1])
+        return self.window(inner, agent, klass, key)
 
     def running(self, e, agent: str, klass: str) -> str:
-        """``running_sum``: a self-join on the order, within the key if there is one."""
+        """``running_sum``: a window ordered, within the key if there is one."""
         order, inner, *key = e.args
-        sub = _Where(self.query, self.fresh("k"))
-        mine, theirs = self.fresh("r"), self.fresh("r")
-        sub.required.append(f"{agent} a ex:{klass} ; def:{owner(order)[1]} {mine} .")
-        sub.required.append(
-            f"{sub.agent} a ex:{klass} ; def:{owner(order)[1]} {theirs} ."
+        return self.window(inner, agent, klass, *key, order=order)
+
+    def window(self, inner, agent: str, klass: str, key=None, order=None) -> str:
+        """``SUM(inner) OVER`` the class, within *key*, up to *order*: ties share
+        their sum, as ``<=`` would."""
+        sub = _Where(self.query, agent)
+        sub.required.append(f"{agent} a ex:{klass} .")
+        over = [f"PARTITION BY {sub.read(agent, owner(key)[1])}"] if key else []
+        over += [f"ORDER BY {sub.read(agent, owner(order)[1])}"] if order else []
+        value, out = sub.expr(inner, agent, klass), self.fresh("sum")
+        self.optional.append(
+            f"OPTIONAL {{ SELECT {agent} (SUM({value}) OVER ({' '.join(over)}) AS "
+            f"{out}) WHERE {{\n{sub.body()}\n}} }}"
         )
-        if key:
-            shared = self.fresh("key")
-            for who in (agent, sub.agent):
-                sub.required.append(f"{who} def:{owner(key[0])[1]} {shared} .")
-        sub.binds.append(f"FILTER({theirs} <= {mine})")
-        return self.subquery(sub, sub.expr(inner, sub.agent, klass), agent)
+        return self.bind(f"COALESCE({out}, 0.0e0)")
 
     def pick(self, e, agent: str, klass: str) -> str:
-        """``pick``: the least *order* among candidates meeting *where*, then the
-        candidate holding it.  *where* reads both agents, told apart by class."""
+        """``pick``: the candidate meeting *where* first by *order*, ties to the least
+        IRI.  *where* reads both agents, told apart by class."""
         cls, where, order = str(e.args[0]), e.args[1], e.args[2]
         if cls == klass:
             raise DSLError(f"{e}: pick a {cls} for a {klass}, not for its own class")
         alias = {**self.alias, klass: agent}
 
-        def candidates(stem: str, rank: str) -> _Where:
-            sub = _Where(self.query, self.fresh(stem), alias=alias)
-            sub.required.append(f"{agent} a ex:{klass} . {sub.agent} a ex:{cls} .")
-            for test in where.args if isinstance(where, sp.And) else (where,):
-                fields = [a for a in test.args if a.is_Symbol and owner(a)]
-                if isinstance(test, sp.Eq) and len(fields) == 2:
-                    # a join on a shared variable, not a filter on every pair
-                    sides = sorted(fields, key=lambda s: owner(s)[0] == cls)
-                    field = owner(sides[1])[1]
-                    sub.reads[sub.agent, field] = sub.expr(sides[0], agent, klass)
-                    sub.required.append(
-                        f"{sub.agent} def:{field} {sub.reads[sub.agent, field]} ."
-                    )
-            sub.binds.append(f"FILTER({sub.expr(where, sub.agent, cls)})")
-            sub.binds.append(f"BIND({sub.expr(order, sub.agent, cls)} AS {rank})")
-            return sub
-
-        # maplib's OPTIONAL filters cannot see outside it: join on the best order
-        best, rank = self.fresh("best"), self.fresh("r")
-        first, chosen = candidates("c", rank), candidates("pick", best)
+        sub = _Where(self.query, self.fresh("pick"), alias=alias)
+        sub.required.append(f"{agent} a ex:{klass} . {sub.agent} a ex:{cls} .")
+        for test in where.args if isinstance(where, sp.And) else (where,):
+            fields = [a for a in test.args if a.is_Symbol and owner(a)]
+            if isinstance(test, sp.Eq) and len(fields) == 2:
+                # a join on a shared variable, not a filter on every pair
+                sides = sorted(fields, key=lambda s: owner(s)[0] == cls)
+                field = owner(sides[1])[1]
+                sub.reads[sub.agent, field] = sub.expr(sides[0], agent, klass)
+                sub.required.append(
+                    f"{sub.agent} def:{field} {sub.reads[sub.agent, field]} ."
+                )
+        rank, n = self.fresh("r"), self.fresh("n")
+        sub.binds.append(f"FILTER({sub.expr(where, sub.agent, cls)})")
+        sub.binds.append(f"BIND({sub.expr(order, sub.agent, cls)} AS {rank})")
+        # the first by order, ties broken by IRI: one candidate per agent
         self.optional.append(
-            f"OPTIONAL {{ {{ SELECT {agent} (MIN({rank}) AS {best}) WHERE {{\n"
-            f"{first.body()}\n}} GROUP BY {agent} }}\n"
-            f"{{ SELECT {agent} {chosen.agent} {best} WHERE {{\n{chosen.body()}\n}} }} }}"
+            f"OPTIONAL {{ SELECT {agent} {sub.agent} WHERE {{ {{ SELECT {agent} "
+            f"{sub.agent} (ROW_NUMBER() OVER (PARTITION BY {agent} ORDER BY {rank} "
+            f"{sub.agent}) AS {n}) WHERE {{\n{sub.body()}\n}} }} FILTER({n} = 1) }} }}"
         )
-        return chosen.agent
+        return sub.agent
+
+    def where(self, e, agent: str, klass: str) -> str:
+        """``sum_where``: the agents of the class meeting the test, which reads both."""
+        cls, test, inner = str(e.args[0]), e.args[1], e.args[2]
+        if cls == klass:
+            raise DSLError(f"{e}: sum {cls} agents for a {klass}, not its own class")
+        sub = _Where(self.query, self.fresh("w"), alias={**self.alias, klass: agent})
+        sub.required.append(f"{agent} a ex:{klass} . {sub.agent} a ex:{cls} .")
+        sub.binds.append(f"FILTER({sub.expr(test, sub.agent, cls)})")
+        return self.subquery(sub, sub.expr(inner, sub.agent, cls), agent)
 
     def aggregate(self, e, agent: str = "", klass: str = "") -> str:
         klass = _aggregated(e)
@@ -659,18 +711,23 @@ class _Where:
         sub.required.append(f"{sub.agent} a ex:{klass} .")
         value, out = sub.expr(e.args[0], sub.agent, klass), self.fresh("agg")
         function = "SUM" if isinstance(e, total) else "AVG"
-        self.optional.append(
-            f"OPTIONAL {{ SELECT ({function}({value}) AS {out}) WHERE {{\n"
-            f"{sub.body()}\n}} }}"
+        # one row, an empty class's too (maplib 0.23), joined before the agents: as an
+        # OPTIONAL after them, each cost 0.12 s on 416k people (Pangallo's 7: 0.8 s)
+        self.scalars.append(
+            f"{{ SELECT ({function}({value}) AS {out}) WHERE {{\n{sub.body()}\n}} }}"
         )
         return self.bind(f"COALESCE({out}, 0.0e0)")
 
     def draw(self, e) -> str:
         """A standard draw (``_Rule`` desugared the rest), bound once per agent."""
-        normal = isinstance(e.pspace.distribution, NormalDistribution)
         self.names[e] = self.fresh("draw")
-        udf = "pr:normal" if normal else "pr:uniform"
-        self.binds.append(f"BIND({udf}(0.0e0, 1.0e0) AS {self.names[e]})")
+        draw = "RAND()"  # per row, two calls independent
+        if isinstance(e.pspace.distribution, NormalDistribution):  # Box–Muller
+            draw = (
+                "(math:sqrt((-2.0e0 * math:log((1.0e0 - RAND())))) * "
+                "math:cos(((2.0e0 * math:pi()) * RAND())))"
+            )
+        self.binds.append(f"BIND({draw} AS {self.names[e]})")
         return self.names[e]
 
 
@@ -707,7 +764,7 @@ class _Sparql:
             if field not in self.old:
                 self.old[field] = f"?old__{field}"
                 top.optional.append(
-                    f"OPTIONAL {{ {self.this} def:{field} ?old__{field} }}"
+                    f"OPTIONAL {{ {top.subject(self.this)} def:{field} ?old__{field} }}"
                 )
         self.text = (
             _PREFIXES

@@ -39,7 +39,7 @@ def test_contagion_spreads_one_step_per_tick():
     ).with_columns(holds_at=pl.Series(["weak", "sound"]))
 
     def distressed(n_periods: int) -> dict:
-        sim = RDFSimulator(rules=RULES, n_periods=n_periods, random_seed=0).fit(
+        sim = RDFSimulator(rules=RULES, n_periods=n_periods).fit(
             world(links=("holds_at",), Bank=BANKS, Household=households)
         )
         rows = sim.model_.query(

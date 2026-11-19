@@ -20,4 +20,4 @@ composed in its validation test (`tests/validation`) and on its page (`notebooks
 
 `defaults()` merges every module's `PARAMETERS` and refuses a name with two values.
 Neighbourhoods and areas are `skabm.space`: `moore_neighbors` (bounded or a torus),
-`geo_neighbors`, `area_membership`.
+and the GeoSPARQL update `geo_neighbors`.

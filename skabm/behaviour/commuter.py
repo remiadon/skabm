@@ -7,29 +7,33 @@ delays (Bureau of Public Roads 1964), and the traffic an area's links carry.
 
 from __future__ import annotations
 
+import json
 import zlib
 from collections.abc import Sequence
 
-import numpy as np
 import polars as pl
 import sympy as sp
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import connected_components, dijkstra
+from maplib import Model
 from scipy.spatial import cKDTree
 from sympy.stats import Uniform
 
 from skabm.dsl import (
     Agents,
     coalesce,
+    intersects,
     pick,
     running_sum,
     sum_over,
+    sum_where,
     total_by,
 )
-from skabm.sparql import _PREFIXES
+from skabm.sparql import _PREFIXES, EX_NS
 
 # def:mode codes; bike and walk routes have no links, their time is their extra
 MODES = {"car": 0.0, "bus": 1.0, "bike": 2.0, "walk": 3.0}
+# routes' search: links as graph nodes between the junctions they start and end at
+_MAPLIB = "PREFIX maplib:<https://datatreehouse.github.io/maplib/vocab#>\n"
+_EDGES = "maplib:inversePredicate def:src ; maplib:predicate def:dst"
 
 Route, Option, Commuter = Agents("Route"), Agents("Option"), Agents("Commuter")
 Link, Area = Agents("Link"), Agents("Area")
@@ -138,15 +142,20 @@ commuter_state = {
     },
     Commuter.u: Uniform("u", 0, 1),
 }
-# skabm: the exposure an old town's foundations feel
-area_traffic = {Area.vkt: sum_over(Link.area, Link.flow * Link.length) / 1000}
+# skabm: the exposure an old town's foundations feel, on the links the area intersects
+area_traffic = {
+    Area.vkt: sum_where(
+        Link, intersects(Link.geometry, Area.geometry), Link.flow * Link.length
+    )
+    / 1000
+}
 
 
 def pedestrianize(areas: Sequence[str] = (), streets: Sequence[str] = ()) -> str:
     """The SPARQL UPDATE that closes streets to cars, as a string for ``model_.update``.
 
-    A closure is named either by ``Area`` — every link the polygon touches, from
-    ``area_membership`` — or by street name, which is how a corridor is closed
+    A closure is named either by ``Area`` — every link the polygon intersects
+    (GeoSPARQL, maplib EE) — or by street name, which is how a corridor is closed
     without a polygon around it.  Buses, bikes and walkers are untouched: their
     routes never read ``def:car``.
     """
@@ -161,7 +170,8 @@ INSERT {{ ?l def:car 0e0 }}
 WHERE {{
     ?l a ex:Link ; def:car ?c0 .
     FILTER(?c0 > 0e0)
-    {{ ?l def:area ?a . ?a def:name ?area . VALUES ?area {{ {quoted[0]} }} }}
+    {{ ?l def:geometry ?lg . ?a a ex:Area ; def:name ?area ; def:geometry ?ag .
+       VALUES ?area {{ {quoted[0]} }} FILTER(geof:sfIntersects(?lg, ?ag)) }}
     UNION
     {{ ?l def:name ?street . VALUES ?street {{ {quoted[1]} }} }}
 }}
@@ -170,53 +180,58 @@ WHERE {{
 
 
 def routes(
-    links: pl.DataFrame,
+    world: Model,
     nodes: pl.DataFrame,
     zones: pl.DataFrame,
     ods: pl.DataFrame,
     mode: float,
     cost: str = "t0",
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """One shortest path per OD, driven (or ridden) between the zones' nearest nodes.
+    """One shortest path per OD on *world*'s links as they are now, driven (or ridden)
+    between the zones' nearest junctions.
 
-    *links* are the ones *mode* may use — ``id``, ``src``, ``dst`` and the *cost*
-    column; *nodes* are ``id``, ``x``, ``y`` in metres; *zones* are ``id``, ``x``,
-    ``y`` and ``speed``, the metres per second at which a zone reaches the
-    network; *ods* are ``od``, ``origin``, ``destination`` (zone ids).
+    *nodes* are the junctions links start and end at, ``id``, ``x``, ``y`` in metres;
+    *zones* are ``id``, ``x``, ``y`` and ``speed``, the metres per second at which a
+    zone reaches the network; *ods* are ``od``, ``origin``, ``destination`` (zone ids).
+    A car avoids the links closed to it (``def:car`` 0), a bus takes any; *cost* is
+    the link field paid on entering it, ``t0`` or today's congested ``time``.
 
-    A zone joins the network at the nearest node of its largest strongly
+    A zone joins the network at the nearest junction of its largest strongly
     connected component, and the connector at both ends is ``extra`` seconds.
     That one rule is what makes a pedestrianised centre reachable by car: a zone
     left inside it walks out to the nearest street cars still use.
 
     Returns ``(routes, via)``.  ``routes`` has ``id``, ``od``, ``mode``, ``rank``,
     ``extra`` and ``time``, the last filled only for a path of no links (both
-    ends on one node).  ``rank`` is a CRC of mode and path, so a path found again
+    ends on one junction).  ``rank`` is a CRC of mode and path, so a path found again
     gets the same id and rank, and re-mapping it adds nothing.  ``via`` is the
     long ``(id, via)`` frame ``template.via`` maps.
 
-    ponytail: one Dijkstra per distinct origin, 256 origins' predecessors in
-    memory at a time (256 x nodes x 4 bytes); a bidirectional or A* search per
-    OD would be the next step if OD pairs, not origins, became the bottleneck.
+    Components and paths are maplib's (``maplib:component``, ``maplib:shortestPath``)
+    over the links themselves, ``junction <-src- link -dst-> junction``, so *cost* is
+    paid on entering a link and parallel links compete.
     """
-    index = nodes.select("id").with_row_index("i")
-    edges = (
-        links.join(index.rename({"id": "src", "i": "s"}), on="src")
-        .join(index.rename({"id": "dst", "i": "d"}), on="dst")
-        .sort(cost)
-        .unique(["s", "d"], keep="first", maintain_order=True)  # cheapest parallel
-    )
-    s, d = edges["s"].to_numpy(), edges["d"].to_numpy()
-    weight = np.maximum(edges[cost].to_numpy(), 0.1)  # an explicit zero is no edge
-    graph = csr_matrix((weight, (s, d)), shape=(nodes.height, nodes.height))
-    link_of = dict(zip(zip(s.tolist(), d.tolist()), edges["id"].to_list()))
-
-    _, component = connected_components(graph, directed=True, connection="strong")
-    reachable = np.flatnonzero(component == np.bincount(component).argmax())
-    xy = nodes.select("x", "y").to_numpy()
-    gap, nearest = cKDTree(xy[reachable]).query(zones.select("x", "y").to_numpy())
+    avoid = ""
+    if mode == MODES["car"]:
+        closed = world.query(
+            _PREFIXES + "SELECT ?l WHERE { ?l a ex:Link ; def:car 0e0 }"
+        )
+        avoid = f" ; maplib:avoid {', '.join(closed['l'])}" if closed.height else ""
+    strong = world.query(
+        _PREFIXES
+        + _MAPLIB
+        + f"""SELECT DISTINCT ?n ?c WHERE {{
+    ?n maplib:component [ {_EDGES} ; maplib:strong true ; maplib:componentId ?c{avoid} ]
+}}"""
+    ).select(id=_id("n"), c="c")
+    # links are graph nodes too: dropped here; the nodes' order breaks a tie in the snap
+    junctions = nodes.join(strong, on="id", maintain_order="left")
+    largest = junctions.group_by("c").len().sort("len", "c", descending=[True, False])
+    reachable = junctions.filter(pl.col("c") == largest["c"][0])
+    tree = cKDTree(reachable.select("x", "y").to_numpy())
+    gap, nearest = tree.query(zones.select("x", "y").to_numpy())
     access = zones.select(
-        "id", node=pl.Series(reachable[nearest]), walk=pl.Series(gap) / zones["speed"]
+        "id", node=reachable["id"].gather(nearest), walk=pl.Series(gap) / zones["speed"]
     )
     trips = ods.join(
         access.rename({"id": "origin", "node": "o", "walk": "wo"}), on="origin"
@@ -225,27 +240,36 @@ def routes(
         on="destination",
     )
 
-    name = nodes["id"].to_list()
+    pairs = " ".join(
+        f"(<{EX_NS}{o}> <{EX_NS}{d}>)"
+        for o, d in trips.select("o", "d").unique().sort("o", "d").iter_rows()
+    )
+    shortest = world.query(
+        _PREFIXES
+        + _MAPLIB
+        + f"""SELECT ?o ?d ?nodes WHERE {{
+    VALUES (?o ?d) {{ {pairs} }}
+    ?o maplib:shortestPath ?p .
+    ?p {_EDGES} ; maplib:object ?d ; maplib:weight def:{cost} ;
+       maplib:minLength 0 ; maplib:pathNodes ?nodes{avoid} .
+}}"""
+    ).select(_id("o"), _id("d"), "nodes")
+    path_of = {
+        (o, d): [step.removeprefix(EX_NS) for step in json.loads(steps)[1::2]]
+        for o, d, steps in shortest.iter_rows()
+    }
+
     found, via = [], []
-    batches = trips.with_columns(batch=pl.col("o").rank("dense") // 256)
-    for chunk in batches.partition_by("batch"):  # 256 origins at a time: bounded memory
-        origins = chunk["o"].unique().to_numpy()
-        _, predecessors = dijkstra(graph, indices=origins, return_predecessors=True)
-        row = {o: i for i, o in enumerate(origins.tolist())}
-        for od, o, d, extra in chunk.select(
-            "od", "o", "d", pl.col("wo") + pl.col("wd")
-        ).iter_rows():
-            before, path, end = predecessors[row[o]], [], d
-            while d != o:
-                path.append(link_of[(before[d], d)])
-                d = before[d]
-            path.reverse()
-            # the end nodes too: an empty path is still a different route from a new node
-            key = f"{mode}:{name[o]}:{name[end]}:{','.join(path)}"
-            rank = zlib.crc32(key.encode())
-            rid = f"{od}_m{int(mode)}_{rank:08x}"
-            found.append((rid, od, float(rank), extra, None if path else extra))
-            via.extend((rid, link) for link in path)
+    for od, o, d, extra in trips.select(
+        "od", "o", "d", pl.col("wo") + pl.col("wd")
+    ).iter_rows():
+        path = path_of.get((o, d), [])  # both ends in one component: none is missing
+        # the end junctions too: an empty path is still a different route from a new one
+        key = f"{mode}:{o}:{d}:{','.join(path)}"
+        rank = zlib.crc32(key.encode())
+        rid = f"{od}_m{int(mode)}_{rank:08x}"
+        found.append((rid, od, float(rank), extra, None if path else extra))
+        via.extend((rid, link) for link in path)
     return (
         pl.DataFrame(
             found,
@@ -260,3 +284,8 @@ def routes(
         ).with_columns(mode=pl.lit(mode)),
         pl.DataFrame(via, schema={"id": pl.String, "via": pl.String}, orient="row"),
     )
+
+
+def _id(column: str) -> pl.Expr:
+    """The id an ``ex:`` IRI column names: ``<...skabm#W>`` is ``W``."""
+    return pl.col(column).str.strip_prefix(f"<{EX_NS}").str.strip_suffix(">")

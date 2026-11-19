@@ -85,7 +85,7 @@ HOUSEHOLDS = opening_balance(
 # its own: with a cold (empty) history the first forecast is zero, the realized
 # growth it then learns from is zero, and the model sits at a steady state.
 # Shocks are what give the AR(1) something to estimate, so tests that need a
-# non-flat trajectory use these params together with a fixed random_seed.
+# non-flat trajectory use these params.
 
 
 @pytest.fixture
@@ -104,18 +104,8 @@ def gdp(state: pl.DataFrame) -> float:
     ).item()
 
 
-def path(sim) -> list:
-    """GDP per tick, off the frame — a product no class-level aggregate spans."""
-    return [
-        gdp(frame)
-        for frame in sim.fit_iter(
-            world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
-        )
-    ]
-
-
 def test_fit_iter_yields_every_agent_per_tick(shocked):
-    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=4, random_seed=11)
+    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=4)
 
     run = pl.concat(
         sim.fit_iter(world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK))
@@ -130,14 +120,9 @@ def test_fit_iter_yields_every_agent_per_tick(shocked):
     # shocks move output, so the path is not flat
     assert output["output"].null_count() == 0 and output["output"].n_unique() == 4
 
-    # a cold refit rebuilds the world from scratch: same trajectory again
-    gdp_path = path(sim)
-    assert path(sim) == gdp_path
-    assert len(set(gdp_path)) == 4
-
 
 def test_warm_start_continues_the_world(shocked):
-    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=2, random_seed=5).fit(
+    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=2).fit(
         world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
     )
     gdp_after_cold = gdp(
@@ -147,9 +132,7 @@ def test_warm_start_continues_the_world(shocked):
         )
     )
 
-    warm = RDFSimulator(
-        POLEDNA, params=shocked, n_periods=2, warm_start=True, random_seed=5
-    )
+    warm = RDFSimulator(POLEDNA, params=shocked, n_periods=2, warm_start=True)
     warm.model_ = sim.model_
     rows = list(warm.fit_iter())
     assert [r["t"][0] for r in rows] == [1, 2]
@@ -167,13 +150,13 @@ def test_fit_takes_a_model_someone_else_built(params):
     tick.  It is advanced in place, so the caller keeps the handle.
     """
     world = Model()
-    world.map(template.firm, FIRMS.with_iri())
-    world.map(template.household, HOUSEHOLDS.with_iri("employer", "owns"))
+    world.map(template.firm, FIRMS)
+    world.map(template.household, HOUSEHOLDS)
     world.update(
         f"{_PREFIX} DELETE {{ ?f def:price ?p }} INSERT {{ ?f def:price 3e0 }} "
         "WHERE { ?f a ex:Firm ; def:price ?p }"
     )
-    sim = RDFSimulator(POLEDNA, params=params, n_periods=2, random_seed=3)
+    sim = RDFSimulator(POLEDNA, params=params, n_periods=2)
     run = pl.concat(sim.fit_iter(world))
 
     assert sim.model_ is world  # advanced in place, not copied
@@ -186,14 +169,12 @@ def test_fit_takes_a_model_someone_else_built(params):
 
 def test_warm_start_takes_the_model_to_continue(params):
     """The replacement for assigning ``model_`` and flipping the flag."""
-    cold = RDFSimulator(POLEDNA, params=params, n_periods=2, random_seed=3).fit(
+    cold = RDFSimulator(POLEDNA, params=params, n_periods=2).fit(
         world(Firm=FIRMS, Household=HOUSEHOLDS)
     )
     owners = cold.model_.query(f"{_PREFIX} SELECT ?h WHERE {{ ?h def:owns ?f }}").height
 
-    warm = RDFSimulator(
-        POLEDNA, params=params, n_periods=2, warm_start=True, random_seed=3
-    )
+    warm = RDFSimulator(POLEDNA, params=params, n_periods=2, warm_start=True)
     rows = list(warm.fit_iter(cold.model_))
 
     assert warm.model_ is cold.model_ and len(rows) == 2
@@ -216,9 +197,7 @@ def test_default_rules_scoped_to_passed_kinds(shocked):
     # only firms: Poledna's rules anchored on absent classes (Household,
     # CentralBank) match nothing and no-op — SPARQL pattern matching scopes
     # the full quarter to the kinds actually mapped
-    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=2, random_seed=5).fit(
-        world(Firm=FIRMS)
-    )
+    sim = RDFSimulator(POLEDNA, params=shocked, n_periods=2).fit(world(Firm=FIRMS))
 
     outputs = sim.model_.query(f"{_PREFIX} SELECT ?f ?y WHERE {{ ?f def:output ?y }}")
     assert outputs.height == 2
@@ -328,8 +307,8 @@ def test_bare_link_resolves_from_model(params):
     assert income["i"].to_list() == [30.0]
 
 
-def test_ar_shocks_opt_in_and_reproducible(params, shocked):
-    # AR(1) innovations (pr:normal UDF) are opt-in: sigma defaults to 0 so the
+def test_ar_shocks_opt_in(params, shocked):
+    # AR(1) innovations (a RAND() normal) are opt-in: sigma defaults to 0 so the
     # default run is a deterministic drift, reproducible with no seed at all.
     def outputs(sim):
         return sorted(
@@ -346,26 +325,16 @@ def test_ar_shocks_opt_in_and_reproducible(params, shocked):
         RDFSimulator(POLEDNA, params=params, n_periods=3).fit(world(Firm=FIRMS))
     )
 
-    # growth_sigma > 0 turns FIRM_PRODUCTION stochastic; random_seed pins it.
+    # growth_sigma > 0 turns FIRM_PRODUCTION stochastic.
     shocked = dict(params, growth_sigma=0.02)
     s1 = outputs(
-        RDFSimulator(POLEDNA, params=shocked, n_periods=3, random_seed=1).fit(
-            world(Firm=FIRMS)
-        )
-    )
-    s2 = outputs(
-        RDFSimulator(POLEDNA, params=shocked, n_periods=3, random_seed=1).fit(
-            world(Firm=FIRMS)
-        )
+        RDFSimulator(POLEDNA, params=shocked, n_periods=3).fit(world(Firm=FIRMS))
     )
     s3 = outputs(
-        RDFSimulator(POLEDNA, params=shocked, n_periods=3, random_seed=2).fit(
-            world(Firm=FIRMS)
-        )
+        RDFSimulator(POLEDNA, params=shocked, n_periods=3).fit(world(Firm=FIRMS))
     )
     assert s1 != base  # shocks moved the path off the deterministic drift
-    assert s1 == s2  # same seed -> identical run
-    assert s1 != s3  # the seed matters
+    assert s1 != s3  # another draw, another path
 
 
 def test_get_params_and_clone(params):
@@ -376,8 +345,6 @@ def test_get_params_and_clone(params):
         "params",
         "n_periods",
         "warm_start",
-        "udfs",
-        "random_seed",
         "learner",
     }
     assert got["n_periods"] == 7

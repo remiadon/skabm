@@ -21,6 +21,26 @@ repos:
         language: system
         pass_filenames: false
 
+      # Outputs stay; what a run leaves besides them goes: every widget's saved
+      # state (7 MB on bayonne) and each cell's execution timestamps. A notebook
+      # with neither is left as it is, byte for byte.
+      - id: notebook-metadata
+        name: strip widget state and timestamps from notebooks
+        entry: |-
+          uv run --no-sync python -c '
+          import sys, nbformat
+          for path in sys.argv[1:]:
+              nb = nbformat.read(path, as_version=4)
+              dropped = nb.metadata.pop("widgets", None) is not None
+              for cell in nb.cells:
+                  dropped |= cell.metadata.pop("execution", None) is not None
+              if dropped:
+                  nbformat.write(nb, path)
+          '
+        language: system
+        files: ^notebooks/.*\.ipynb$
+        stages: [pre-commit]
+
       # Per-commit: only the tests that touch what changed. testmon keeps a
       # line-level map of which test exercises which code in .testmondata, so an
       # untouched tree collects nothing (~0.3s) and a one-module change runs its

@@ -13,7 +13,6 @@ from skabm import template
 from skabm.behaviour import trader
 from skabm.simulation import RDFSimulator
 from skabm.space import moore_neighbors
-from skabm.sparql import register_math, register_polars_random
 
 # one trading day, as the implementation's simulation.py runs it
 RULES = [
@@ -49,19 +48,17 @@ def test_without_price_impact_the_price_is_the_closes():
     )
     traders = trader.lattice(4, seed=0)
     world = Model()
-    world.map(template.market, trader.opening_market(close).with_iri())
-    world.map(template.day, trader.trading_days(close).with_iri("market"))
-    world.map(template.trader, traders.with_iri("market"))
+    world.map(template.market, trader.opening_market(close))
+    world.map(template.day, trader.trading_days(close))
+    world.map(template.trader, traders)
     world.map(
         template.links("neighbor"),
-        moore_neighbors(traders, torus=True).with_iri("neighbor"),
+        moore_neighbors(traders, torus=True),
     )
     sim = RDFSimulator(
         rules=RULES,
         params={"price_impact": 0.0},
-        udfs=(register_polars_random, register_math),
         n_periods=10,
-        random_seed=0,
     )
     run = pl.concat(sim.fit_iter(world), how="diagonal")
     market = run.filter(pl.col("class") == "Market").sort("t")

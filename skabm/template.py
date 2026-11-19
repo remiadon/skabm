@@ -5,16 +5,21 @@ The point of this module is the templates, and the way to use one is maplib's
 own ``Model.map``::
 
     from maplib import Model
-    from skabm.template import firm   # also registers DataFrame.with_iri
+    from skabm.template import firm
 
     world = Model()
-    world.map(firm, firms.with_iri())
+    world.map(firm, firms)
 
 which raises now, naming the column, instead of running twelve ticks of
 nothing.  ``map_default`` could not: a template generated from the frame's own
 schema accepts anything, so a missing column became a missing predicate, a
 typo became a predicate no rule reads, and an ``Int64`` became a basic graph
 pattern that joins with nothing.
+
+``id`` and every link column hold plain values (``"firm_0"``, ``7``): the template
+mints the ``ex:`` IRI from each at map time, so ``ex:7`` is one agent whichever
+frame names it.  A ``geometry`` column is WKT text, a ``geo:wktLiteral`` in the
+graph, which GeoSPARQL (``skabm.space``) reads.
 
 Required parameters are what the rules read but never write: nothing in the
 model can produce them.  Quantities
@@ -28,6 +33,8 @@ from __future__ import annotations
 import polars as pl
 from maplib import (
     IRI,
+    FunctionCall,
+    Literal,
     Parameter,
     Prefix,
     RDFType,
@@ -37,7 +44,7 @@ from maplib import (
     xsd,
 )
 
-from skabm.sparql import DEF_NS, EX_NS
+from skabm.sparql import DEF_NS, EX_NS, GEO_NS
 
 EX = Prefix(EX_NS)
 DEF = Prefix(DEF_NS)
@@ -57,6 +64,7 @@ class Link(str):
 
 
 LINK = Link()
+WKT = "WKT"  # a geometry column's dtype: WKT text, typed geo:wktLiteral
 
 # What each field *is*, per class: ``{class: {field: (dtype | Link, description)}}``.
 # The OTTR template knows names and types; this also knows where a link lands and
@@ -83,12 +91,19 @@ _XSD = {
 }
 
 
-def _rdf_type(dtype) -> RDFType:
-    """An IRI for a link, else the column's XSD datatype."""
+def _rdf_type(dtype) -> RDFType | None:
+    """Untyped for a link, a plain value the template mints into an IRI; else the
+    column's XSD datatype."""
     if isinstance(dtype, Link):
-        return RDFType.IRI
+        return None
     base = dtype.base_type() if hasattr(dtype, "base_type") else dtype
     return RDFType.Literal(_XSD.get(base, xsd.string))
+
+
+def _iri(column: str) -> FunctionCall:
+    """``ex:`` + the column's value, an IRI minted at map time: ``7`` is ``ex:7``."""
+    value = FunctionCall("STR", [Variable(column)])
+    return FunctionCall("IRI", [FunctionCall("CONCAT", [Literal(EX_NS), value])])
 
 
 def _agent(
@@ -111,8 +126,8 @@ def _agent(
     SCHEMA[klass] = {
         name: (dtype, (doc or {}).get(name, "")) for name, dtype in columns.items()
     }
-    parameters = [Parameter(Variable("id"), rdf_type=RDFType.IRI)]
-    instances = [Triple(Variable("id"), RDF_TYPE, EX.suf(klass))]
+    parameters = [Parameter(Variable("id"))]
+    instances = [Triple(_iri("id"), RDF_TYPE, EX.suf(klass))]
     for name, dtype in columns.items():
         parameters.append(
             Parameter(
@@ -121,7 +136,12 @@ def _agent(
                 rdf_type=_rdf_type(dtype),
             )
         )
-        instances.append(Triple(Variable("id"), DEF.suf(name), Variable(name)))
+        value = Variable(name)
+        if isinstance(dtype, Link):
+            value = _iri(name)
+        elif dtype is WKT:
+            value = FunctionCall("STRDT", [value, IRI(GEO_NS + "wktLiteral")])
+        instances.append(Triple(_iri("id"), DEF.suf(name), value))
     return Template(EX.suf(klass), parameters, instances)
 
 
@@ -258,12 +278,12 @@ bank = _agent(
 cell = _agent(
     "Cell",
     "x y draw occupied resident rank",
-    {"geometry": pl.String, "neighbor": Link("Cell", many=True)},
+    {"geometry": WKT, "neighbor": Link("Cell", many=True)},
     doc={
         "x": "column on the grid",
         "y": "row on the grid",
         "geometry": "WKT point, for irregular spaces",
-        "neighbor": "the cells next to this one (space.moore_neighbors, links)",
+        "neighbor": "the cells next to this one (space.moore_neighbors, links; space.geo_neighbors)",
         "draw": "uniform draw ranking the vacant cells this step",
         "occupied": "people living in the cell",
         "resident": "the group of the person living in the cell",
@@ -468,8 +488,7 @@ link = _agent(
         "src": LINK,
         "dst": LINK,
         "name": pl.String,
-        "geometry": pl.String,
-        "area": Link("Area", many=True),
+        "geometry": WKT,
     },
     required=("src", "dst", "length", "t0", "capacity", "car", "busway"),
     doc={
@@ -483,8 +502,7 @@ link = _agent(
         "src": "road-network node the link starts at",
         "dst": "road-network node the link ends at",
         "name": "street name",
-        "geometry": "WKT line",
-        "area": "the areas the link touches (traffic.area_membership, template.links)",
+        "geometry": "WKT line: the areas it touches are the ones it intersects",
     },
 )
 route = _agent(
@@ -544,10 +562,10 @@ commuter = _agent(
 area = _agent(
     "Area",
     "vkt",
-    {"name": pl.String, "geometry": pl.String},
+    {"name": pl.String, "geometry": WKT},
     ("name", "geometry"),
     doc={
-        "vkt": "car kilometres per peak hour on the links touching the area",
+        "vkt": "car kilometres per peak hour on the links its polygon intersects",
         "name": "name a policy uses for it",
         "geometry": "WKT polygon",
     },
@@ -558,11 +576,8 @@ def links(field: str) -> Template:
     """A link an agent holds several of, as a long frame: one ``(id, field)`` row each."""
     return Template(
         EX.suf(field),
-        [
-            Parameter(Variable("id"), rdf_type=RDFType.IRI),
-            Parameter(Variable(field), rdf_type=RDFType.IRI),
-        ],
-        [Triple(Variable("id"), DEF.suf(field), Variable(field))],
+        [Parameter(Variable("id")), Parameter(Variable(field))],
+        [Triple(_iri("id"), DEF.suf(field), _iri(field))],
     )
 
 
@@ -598,26 +613,3 @@ TEMPLATES = {
         area,
     )
 }
-
-
-@pl.api.register_dataframe_namespace("with_iri")
-class WithIri:
-    """``df.with_iri(*links)``: the frame ``Model.map`` takes, ids and links as ``ex:`` IRIs.
-
-    A frame without an ``id`` gets one from its row position, as ``with_row_index``
-    would; *prefix* keeps two such classes apart, since ``ex:0`` is one agent
-    whichever frame minted it.  Nulls in a link stay null.
-    """
-
-    def __init__(self, df: pl.DataFrame):
-        self._df = df
-
-    def __call__(self, *links: str, prefix: str = "") -> pl.DataFrame:
-        df = self._df
-        if "id" not in df.columns:
-            df = df.with_row_index("id").with_columns(
-                pl.format(prefix + "{}", "id").alias("id")
-            )
-        return df.with_columns(
-            (EX_NS + pl.col("id", *links).cast(pl.String)).name.keep()
-        )
