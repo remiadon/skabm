@@ -26,25 +26,22 @@ The coding-agent skills install as a Claude Code plugin, pinned to the release y
 simulation with a Voilà app. They lean on Polars' own skill
 (`/plugin marketplace add polars-inc/skills`, then `/plugin install polars@polars`).
 
-**Watch one run.** Each model below is a live page on [Binder](https://mybinder.org): move a
-few of its parameters on sliders and press Run; or write what the run should reach as SQL
-queries and press Fit, and watch [black-it](https://github.com/bancaditalia/black-it) move the
-sliders try by try, then the fitted run unfold tick by tick (`skabm.player`). Your targets are
-monitored either way, and the rules the sliders act on are printed below. A first launch builds
-for a few minutes.
+**Watch one run.** Each model below is a live page on [Binder](https://mybinder.org): set it
+up, press Run, and watch it unfold tick by tick (`skabm.player`). Below it, the rules its
+sliders act on, in LaTeX. A first launch builds for a few minutes.
 
 | Model | Live page | Reference | Engine | Main plot |
 |---|---|---|---|---|
-| Schelling segregation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fschelling.ipynb) | Schelling (1971) | RDF, SPARQL | 2-D grid, with your targets |
-| Bayonne with a car-free old town | local only: GeoSPARQL needs maplib EE | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map, with your targets per pass |
-| Occupational mobility and automation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Flabour_automation.ipynb) | del Rio-Chanona et al. (2021), J. R. Soc. Interface 18:20200898, on the paper's US data | JAX | your targets over time, with a per-occupation scatter or the Beveridge curve |
-| Spatial evolutionary markets | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fmarkets.ipynb) | Brock & Hommes (1998), on a lattice ([implementation](https://github.com/zakhac/Spatial-Evolutionary-Markets)), on the S&P 500 | RDF, SPARQL | 2-D grid, with price and your targets |
-| COVID-19 in New York | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fpangallo.ipynb) | Pangallo et al. (2024), Nat. Hum. Behav. 8:264-275, in a lighter form, on the paper's NY metro area and the authors' replication data | JAX | geographical map, with your targets |
+| Schelling segregation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fschelling.ipynb) | Schelling (1971) | RDF, SPARQL | 2-D grid |
+| Bayonne with a car-free old town | local only: GeoSPARQL needs maplib EE | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map |
+| Occupational mobility and automation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Flabour_automation.ipynb) | del Rio-Chanona et al. (2021), J. R. Soc. Interface 18:20200898, on the paper's US data | JAX | time series, with a per-occupation scatter or the Beveridge curve |
+| Spatial evolutionary markets | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fmarkets.ipynb) | Brock & Hommes (1998), on a lattice ([implementation](https://github.com/zakhac/Spatial-Evolutionary-Markets)), on the S&P 500 | RDF, SPARQL | 2-D grid, with price and strategy-share curves |
+| COVID-19 in New York | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fpangallo.ipynb) | Pangallo et al. (2024), Nat. Hum. Behav. 8:264-275, in a lighter form, on the paper's NY metro area and the authors' replication data | JAX | geographical map, with deaths, employment and output |
 
 Locally, serve them all with
 
 ```bash
-uv run --extra voila --extra model-calibration voila notebooks
+uv run --extra voila voila notebooks
 ```
 
 GeoSPARQL (`dsl.intersects` in a rule, `skabm.space.geo_neighbors`, `commuter.pedestrianize`)

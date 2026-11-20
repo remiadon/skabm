@@ -41,7 +41,6 @@ voila = [
     "ipykernel>=7.3.0",
     "ipywidgets>=8.1.9",
     "lonboard>=0.17",
-    "anywidget>=0.11",  # the labour page's SQL editor (lonboard brings it too)
     "matplotlib>=3.11.1",
     "httpx>=0.28.1",
 ]

@@ -4,7 +4,7 @@
     {
       "name": "pages",
       "runtimeExecutable": "/opt/homebrew/bin/uv",
-      "runtimeArgs": ["run", "--extra", "voila", "--extra", "model-calibration", "voila", "notebooks", "--port=8513", "--no-browser", "--MappingKernelManager.cull_interval=60", "--MappingKernelManager.cull_idle_timeout=300"],
+      "runtimeArgs": ["run", "--extra", "voila", "voila", "notebooks", "--port=8513", "--no-browser", "--MappingKernelManager.cull_interval=60", "--MappingKernelManager.cull_idle_timeout=300"],
       "port": 8513
     }
   ]

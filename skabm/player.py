@@ -6,19 +6,26 @@ an iterator of steps, and *show(history, k)*, which draws step k of the steps so
 ``Player`` adds the rest: nothing runs until ``button`` is clicked, each step is drawn
 as it comes and stays at least ``pace`` seconds, ``slider`` replays the run afterwards,
 and ``errors`` shows what a callback raised, which Voilà would otherwise swallow.
-``fetch`` gets the data files a page needs out of a remote zip archive.  ``Page`` lays a
-page out around a ``Player``, from ``sql`` (targets in SQL, and the fit), ``sliders``,
-``plots`` and ``rules`` (the rules the sliders act on, in LaTeX).
+``fetch`` gets the data files a page needs out of a remote zip archive, and ``rules``
+prints the rules a page's sliders act on in LaTeX, those sliders' parameters in colour.
 """
 
+import inspect
 import io
+import sys
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 import httpx
 import ipywidgets as w
+import sympy as sp
+from IPython.display import Markdown
+from sympy.printing.latex import greek_letters_set
+
+from skabm.dsl import _Rule
 
 
 class _HttpFile(io.RawIOBase):
@@ -111,14 +118,13 @@ class Player:
         self._replay = self.errors.capture()(self.replay)
         self.slider.observe(self._replay, names="value")
 
-    def run(self, _=None, play: Callable[[], Iterator] | None = None) -> None:
-        """Play the run (*play()*, by default ``play``) step by step, then hand it to *done*
-        and the slider."""
+    def run(self, _=None) -> None:
+        """Play the run step by step, then hand it to *done* and the slider."""
         self.button.disabled, self.slider.disabled = True, True
         self.button.description = "Running…"
         self.history, shown = [], 0.0
         try:
-            for step in (play or self.play)():
+            for step in self.play():
                 self.history.append(step)
                 time.sleep(max(0.0, shown + self.pace.value - time.monotonic()))
                 self.show(self.history, len(self.history) - 1)
@@ -137,8 +143,71 @@ class Player:
             self.show(self.history, change["new"])
 
 
-from skabm.player.page import Page  # it builds on Player, so it comes after
-from skabm.player.plots import png
-from skabm.player.sql import columns
+def _latex(name: str) -> str:
+    """A parameter's or a field's name as LaTeX, Greek ones as Greek."""
+    if len(name) == 1 or name.split("_")[0] in greek_letters_set:
+        return sp.latex(sp.Symbol(name))
+    # {.}: a field's class prefix, without the space MathJax puts after a full stop
+    return r"\mathrm{" + name.replace("_", r"\_").replace(".", "{.}") + "}"
 
-__all__ = ["Page", "Player", "columns", "fetch", "png"]
+
+def _named(rule: dict) -> str:
+    """The rule's name in its behaviour module and the comment citing its source, the
+    nearest one above it, past the sub-expressions in between."""
+    for module in [
+        m for n, m in list(sys.modules.items()) if n.startswith("skabm.behaviour.")
+    ]:
+        for name, value in vars(module).items():
+            if value is rule:
+                lines = inspect.getsource(module).splitlines()
+                at = next(
+                    i for i, line in enumerate(lines) if line.startswith(f"{name} = ")
+                )
+                while at and not lines[at - 1].startswith("#"):
+                    at -= 1
+                above = []
+                while at and lines[at - 1].startswith("#"):
+                    at -= 1
+                    above.insert(0, lines[at].lstrip(" #"))
+                return f"**{name}** — {' '.join(above)}"
+    return "a rule of this page"
+
+
+def rules(steps: list, sliders) -> Markdown:
+    """The rules of *steps* reading a parameter named in *sliders*, numbered as they
+    run, with what each writes from it (a sub-expression several fields share named
+    once, ``sp.cse``), those parameters in colour."""
+    sliders = set(sliders)
+    lines = [
+        "### The rules your sliders act on",
+        "",
+        "In colour, the parameters on the sliders; the other rules read none of them.",
+        "",
+    ]
+    for i, rule in enumerate(steps, 1):
+        r = _Rule(rule)
+        if not r.parameters() & sliders:
+            continue
+        shown = {
+            _latex(f"{r.klass}.{field}"): e
+            for field, e in r.writes.items()
+            if {s.name for s in e.free_symbols} & sliders
+        }
+        names = {
+            s: rf"{{\color{{orange}} {_latex(s.name)}}}"
+            if s.name in sliders
+            else _latex(s.name)
+            for e in shown.values()
+            for s in e.free_symbols
+        }
+        # a dot between factors, or two names in roman type read as one
+        printed = partial(sp.latex, symbol_names=names, mul_symbol="dot")
+        subs, exprs = sp.cse(list(shown.values()))
+        lines += [
+            f"{i}. {_named(rule)}",
+            "",
+            *(f"$${sp.latex(x)} = {printed(e)}$$" for x, e in subs),
+            *(rf"$${f} \leftarrow {printed(e)}$$" for f, e in zip(shown, exprs)),
+            "",
+        ]
+    return Markdown("\n".join(lines))
