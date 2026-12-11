@@ -32,7 +32,8 @@ agents or the request. Since `generate` reads nothing else:
 
 - **Name every value** of a categorical column, its shares summing to 1: a value no fact
   names is never drawn. A boolean is `fact:value "true"`; `false` is implied.
-- **Numbers unquoted** (`fact:value 0.146`), labels quoted (`"CPA_C19"`, `"25-39"`).
+- **Numbers unquoted** (`fact:value 0.146`), labels quoted (`"CPA_C19"`, `"25-39"`, a code
+  such as `"64102"`): `generate` keeps a quoted value as text.
 - **A mean's column declares its range**, `def:size fact:min 1 ; fact:max 100000 .`
   (integers when both bounds are), from the source or, labelled unsourced, a safe bound.
   Within it, generation spreads values as evenly as the facts allow (most entropy): a

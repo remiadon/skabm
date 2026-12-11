@@ -56,6 +56,44 @@ fact:ownership a fact:Link ; fact:among ex:Household ; fact:of def:owns ;
 )
 
 
+def test_a_quoted_code_stays_text_and_a_number_stays_a_number():
+    # INSEE codes are labels: "01001" must not become 1001.0, as the shapes keep them apart
+    facts = (
+        PREFIXES
+        + """
+fact:code a fact:Share ; fact:among ex:Commune ; fact:of def:code ;
+    fact:at [ fact:value "01001" ; fact:target 0.5 ] , [ fact:value "64102" ; fact:target 0.5 ] .
+fact:pop a fact:Share ; fact:among ex:Commune ; fact:of def:population ; fact:by def:code ;
+    fact:at [ fact:equals "01001" ; fact:value 859 ; fact:target 1.0 ] ,
+            [ fact:equals "64102" ; fact:value 51411 ; fact:target 1.0 ] .
+"""
+    )
+    df = generate(facts, {"Commune": 2})["Commune"].sort("code")
+    assert df["code"].to_list() == ["01001", "64102"]
+    assert df["population"].to_list() == [859.0, 51411.0]
+    assert report(df, read_facts(facts))["ok"].all()
+
+
+def test_many_one_agent_groups_add_up_to_the_share():
+    # mode by group, one agent each: rounding each to its likeliest value gives every one a car
+    facts = (
+        PREFIXES
+        + """
+fact:grp a fact:Share ; fact:among ex:Commuter ; fact:of def:grp ;
+    fact:at """
+        + " , ".join(f'[ fact:value "g{i}" ; fact:target 0.0025 ]' for i in range(400))
+        + """ .
+fact:mode a fact:Share ; fact:among ex:Commuter ; fact:of def:mode ;
+    fact:at [ fact:value "car" ; fact:target 0.8 ] , [ fact:value "bus" ; fact:target 0.2 ] .
+fact:g0 a fact:Share ; fact:among ex:Commuter ; fact:of def:mode ; fact:value "bus" ; fact:target 1.0 ;
+    fact:where [ fact:on def:grp ; fact:equals "g0" ] .
+"""
+    )
+    df = generate(facts, {"Commuter": 400})["Commuter"]
+    assert df["grp"].n_unique() == 400  # 400 groups of one agent
+    assert df["mode"].eq("car").mean() == pytest.approx(0.8, abs=0.05)  # 2.5 sd
+
+
 def test_a_link_names_agents_of_its_template_class_in_proportion_to_their_weight():
     # firms of 1 and 3 persons; the 4 active households of 8 work for them, 1 and 3
     agents = generate(WORK, {"Household": 8, "Firm": 2})

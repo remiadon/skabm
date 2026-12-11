@@ -1,0 +1,553 @@
+@prefix fact: <http://example.net/skabm/fact#> .
+@prefix def:  <urn:fastrdf_default:> .
+@prefix ex:   <http://example.net/skabm#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+# Bayonne's morning commute: who commutes from where to where, how, and the places they
+# live and work in, from the 2022 census.  A place is one of the 13 core communes, or a group of
+# the others: their intercommunality (EPCI, etalab 2025), the Pays Basque agglomeration's outer
+# part by canton (INSEE), the core communes left out of each.  generate() draws the page's agents from this
+# file alone; the road network is not a fact (the page fetches it from Overpass as of a date).
+#
+# Commuter: an employed person aged 15 or more (RP2022 detail file MOBPRO, weighted by
+# IPONDI) whose home (COMMUNE) or work (DCLT) commune is one of the 13 core communes of
+# Bayonne-Anglet-Biarritz below, whose two communes are both in the Pyrenees-Atlantiques or
+# the Landes and less than 80 km apart (centroid to centroid, etalab 2025 outlines), and
+# who travels by car (TRANS 5, and 4, two-wheelers), public transport (6), bike (3) or on
+# foot (2); TRANS 1, no transport, is left out, as the page does.  The detail file
+# reproduces the 2022 flows by mode the page used before (96,056 workers with both
+# communes in 64/40); the 80 km cut leaves 94,626.
+#
+# Fewer facts: a figure is stated where it places at least one agent at the page's 1%
+# sample (100 weighted workers) differently from the broader figure:
+# P(work = w | home = h) against P(work = w | ring), the home's ring (core or outer), P(mode | home) against
+# P(mode), P(mode | home, work) against P(mode | home) (or P(mode) where that is not
+# stated); a group's mode shares are stated whole.  Every home and work place is named
+# (one no fact names is never drawn), every place has every column (generate fills a
+# missing one at random).  Shares are exact ratios of the weighted counts: never round them.
+# Flows under 200 are orders of magnitude only (INSEE): tolerance 0.0, as INSEE gives none.
+
+# ---- Places: one agent per place, each column a share of 1 within its code.
+
+# the 34 places the commuters below name, one agent each (share 1/34): a core commune's INSEE code,
+# an EPCI's SIREN, a canton's INSEE code
+fact:place_code a fact:Share ;
+    fact:among ex:Place ; fact:of def:code ;
+    fact:tolerance 0.0 ; dct:source <https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2025/geojson/communes-100m.geojson.gz> ;
+    fact:at [ fact:value "200039204" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "200067262" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "200067288" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "200069417" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "200069631" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "200069649" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000543" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000659" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000675" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000691" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000766" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000857" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000865" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "244000881" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "40209" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "40312" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64024" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6403" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64038" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6410" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64100" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64102" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6412" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64122" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64125" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6413" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64140" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6422" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6424" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "6426" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64304" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64407" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64496" ; fact:target 0.029411764705882353 ] ,
+            [ fact:value "64558" ; fact:target 0.029411764705882353 ] .
+
+fact:place_name a fact:Share ;
+    fact:among ex:Place ; fact:of def:name ; fact:by def:code ;
+    fact:tolerance 0.0 ; dct:source <https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2025/geojson/communes-100m.geojson.gz> ;
+    fact:at [ fact:equals "200039204" ; fact:value "CC de Lacq-Orthez" ; fact:target 1.0 ] ,
+            [ fact:equals "200067262" ; fact:value "CC du Haut Béarn" ; fact:target 1.0 ] ,
+            [ fact:equals "200067288" ; fact:value "CC du Béarn des Gaves" ; fact:target 1.0 ] ,
+            [ fact:equals "200069417" ; fact:value "CC Pays d'Orthe et Arrigans" ; fact:target 1.0 ] ,
+            [ fact:equals "200069631" ; fact:value "CC Terres de Chalosse" ; fact:target 1.0 ] ,
+            [ fact:equals "200069649" ; fact:value "CC Chalosse Tursan" ; fact:target 1.0 ] ,
+            [ fact:equals "244000543" ; fact:value "CC de Mimizan" ; fact:target 1.0 ] ,
+            [ fact:equals "244000659" ; fact:value "CC du Seignanx (hors Ondres, Tarnos)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000675" ; fact:value "CA du Grand Dax" ; fact:target 1.0 ] ,
+            [ fact:equals "244000691" ; fact:value "CC du Pays Morcenais" ; fact:target 1.0 ] ,
+            [ fact:equals "244000766" ; fact:value "CC du Pays Tarusate" ; fact:target 1.0 ] ,
+            [ fact:equals "244000857" ; fact:value "CC Côte Landes Nature" ; fact:target 1.0 ] ,
+            [ fact:equals "244000865" ; fact:value "CC Maremne Adour Côte Sud" ; fact:target 1.0 ] ,
+            [ fact:equals "244000881" ; fact:value "CC Coteaux et Vallées des Luys" ; fact:target 1.0 ] ,
+            [ fact:equals "40209" ; fact:value "Ondres" ; fact:target 1.0 ] ,
+            [ fact:equals "40312" ; fact:value "Tarnos" ; fact:target 1.0 ] ,
+            [ fact:equals "64024" ; fact:value "Anglet" ; fact:target 1.0 ] ,
+            [ fact:equals "6403" ; fact:value "canton Baïgura et Mondarrain (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "64038" ; fact:value "Arcangues" ; fact:target 1.0 ] ,
+            [ fact:equals "6410" ; fact:value "canton Hendaye-Côte Basque-Sud (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "64100" ; fact:value "Bassussarry" ; fact:target 1.0 ] ,
+            [ fact:equals "64102" ; fact:value "Bayonne" ; fact:target 1.0 ] ,
+            [ fact:equals "6412" ; fact:value "canton Montagne Basque (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "64122" ; fact:value "Biarritz" ; fact:target 1.0 ] ,
+            [ fact:equals "64125" ; fact:value "Bidart" ; fact:target 1.0 ] ,
+            [ fact:equals "6413" ; fact:value "canton Nive-Adour (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "64140" ; fact:value "Boucau" ; fact:target 1.0 ] ,
+            [ fact:equals "6422" ; fact:value "canton Pays de Bidache, Amikuze et Ostibarre (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "6424" ; fact:value "canton Saint-Jean-de-Luz (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "6426" ; fact:value "canton Ustaritz-Vallées de Nive et Nivelle (CA du Pays Basque)" ; fact:target 1.0 ] ,
+            [ fact:equals "64304" ; fact:value "Lahonce" ; fact:target 1.0 ] ,
+            [ fact:equals "64407" ; fact:value "Mouguerre" ; fact:target 1.0 ] ,
+            [ fact:equals "64496" ; fact:value "Saint-Pierre-d'Irube" ; fact:target 1.0 ] ,
+            [ fact:equals "64558" ; fact:value "Villefranque" ; fact:target 1.0 ] .
+
+# WKT in lon/lat: a core commune's outline (the outer ring of its largest part, etalab's 100 m simplification);
+# a group's centre, its communes' outline centroids (shoelace on lon/lat) weighted by their commuters at either end
+fact:place_geometry a fact:Share ;
+    fact:among ex:Place ; fact:of def:geometry ; fact:by def:code ;
+    fact:tolerance 0.0 ; dct:source <https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2025/geojson/communes-100m.geojson.gz> ;
+    fact:at [ fact:equals "200039204" ; fact:value "POINT(-0.766873 43.471848)" ; fact:target 1.0 ] ,
+            [ fact:equals "200067262" ; fact:value "POINT(-0.672169 43.191389)" ; fact:target 1.0 ] ,
+            [ fact:equals "200067288" ; fact:value "POINT(-0.953860 43.448692)" ; fact:target 1.0 ] ,
+            [ fact:equals "200069417" ; fact:value "POINT(-1.104902 43.567375)" ; fact:target 1.0 ] ,
+            [ fact:equals "200069631" ; fact:value "POINT(-0.848793 43.729770)" ; fact:target 1.0 ] ,
+            [ fact:equals "200069649" ; fact:value "POINT(-0.585333 43.698479)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000543" ; fact:value "POINT(-1.188971 44.137738)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000659" ; fact:value "POINT(-1.368794 43.537834)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000675" ; fact:value "POINT(-1.075274 43.711345)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000691" ; fact:value "POINT(-0.888455 44.010643)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000766" ; fact:value "POINT(-0.850875 43.838239)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000857" ; fact:value "POINT(-1.223116 43.915833)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000865" ; fact:value "POINT(-1.358378 43.634500)" ; fact:target 1.0 ] ,
+            [ fact:equals "244000881" ; fact:value "POINT(-0.808943 43.624537)" ; fact:target 1.0 ] ,
+            [ fact:equals "40209" ; fact:value "POLYGON((-1.422500 43.575400, -1.424100 43.570800, -1.426300 43.570000, -1.426300 43.566000, -1.428100 43.563800, -1.427300 43.562200, -1.429800 43.559000, -1.431200 43.553900, -1.431000 43.551700, -1.426800 43.551000, -1.428000 43.548800, -1.430400 43.548400, -1.432700 43.545700, -1.431600 43.543300, -1.431900 43.539600, -1.433100 43.538500, -1.435800 43.538400, -1.440000 43.540000, -1.442800 43.542000, -1.448500 43.544100, -1.452200 43.548600, -1.455700 43.555100, -1.475300 43.563000, -1.483400 43.566600, -1.493700 43.570500, -1.482600 43.586400, -1.444500 43.578300, -1.440800 43.577600, -1.434600 43.577700, -1.429900 43.576300, -1.422500 43.575400))" ; fact:target 1.0 ] ,
+            [ fact:equals "40312" ; fact:value "POLYGON((-1.414400 43.497100, -1.417800 43.497000, -1.417300 43.499800, -1.418400 43.502300, -1.423600 43.504400, -1.426200 43.509500, -1.431200 43.514500, -1.437600 43.512900, -1.440700 43.513300, -1.444800 43.515200, -1.450000 43.516200, -1.454300 43.516100, -1.456500 43.518100, -1.459300 43.518900, -1.465800 43.516300, -1.464200 43.520100, -1.464600 43.522500, -1.464000 43.527000, -1.461200 43.531400, -1.461900 43.532700, -1.468400 43.534300, -1.469600 43.533600, -1.473300 43.534800, -1.473900 43.537400, -1.478200 43.539700, -1.486300 43.536100, -1.490300 43.531400, -1.494000 43.528500, -1.500800 43.529100, -1.501800 43.527100, -1.521200 43.528800, -1.521900 43.531100, -1.507900 43.550400, -1.505200 43.553700, -1.493700 43.570500, -1.483400 43.566600, -1.475300 43.563000, -1.455700 43.555100, -1.452200 43.548600, -1.448500 43.544100, -1.442800 43.542000, -1.440000 43.540000, -1.435800 43.538400, -1.433100 43.538500, -1.427600 43.534600, -1.426800 43.531900, -1.419600 43.530000, -1.414100 43.526700, -1.411300 43.516400, -1.413300 43.513600, -1.411700 43.510100, -1.411800 43.504400, -1.410400 43.500800, -1.414400 43.497100))" ; fact:target 1.0 ] ,
+            [ fact:equals "64024" ; fact:value "POLYGON((-1.494800 43.450500, -1.498100 43.449500, -1.503900 43.451200, -1.513400 43.450400, -1.517100 43.452500, -1.518100 43.455800, -1.521100 43.457600, -1.525100 43.458300, -1.535600 43.460900, -1.534400 43.468800, -1.535400 43.485700, -1.547800 43.492900, -1.548700 43.493100, -1.545900 43.495400, -1.541300 43.502800, -1.540100 43.503500, -1.537600 43.508600, -1.530200 43.516900, -1.524300 43.526100, -1.523700 43.528700, -1.521200 43.528800, -1.501800 43.527100, -1.496900 43.524800, -1.491400 43.521100, -1.490900 43.516600, -1.492100 43.511900, -1.492500 43.506600, -1.490400 43.503000, -1.493700 43.498900, -1.495000 43.493800, -1.499700 43.484400, -1.501100 43.484400, -1.504900 43.481300, -1.504600 43.477900, -1.496800 43.477100, -1.495600 43.475600, -1.492500 43.477200, -1.490700 43.475700, -1.490000 43.472300, -1.496700 43.467800, -1.497300 43.463600, -1.494900 43.457100, -1.494800 43.450500))" ; fact:target 1.0 ] ,
+            [ fact:equals "6403" ; fact:value "POINT(-1.385156 43.367663)" ; fact:target 1.0 ] ,
+            [ fact:equals "64038" ; fact:value "POLYGON((-1.517700 43.391200, -1.525000 43.392300, -1.526100 43.393200, -1.533400 43.394100, -1.531000 43.397100, -1.529000 43.397600, -1.528900 43.401000, -1.530300 43.403000, -1.530100 43.405600, -1.531400 43.408300, -1.531500 43.413300, -1.536000 43.413100, -1.537700 43.416300, -1.540200 43.418900, -1.540700 43.421100, -1.537900 43.425300, -1.535400 43.425100, -1.533600 43.429800, -1.532000 43.431800, -1.535300 43.436800, -1.539800 43.439000, -1.538200 43.442700, -1.540300 43.445400, -1.540000 43.447600, -1.540500 43.451300, -1.539800 43.454800, -1.536000 43.459500, -1.535600 43.460900, -1.525100 43.458300, -1.521100 43.457600, -1.518100 43.455800, -1.517100 43.452500, -1.521600 43.449900, -1.516200 43.447100, -1.515900 43.445300, -1.518900 43.440600, -1.517100 43.437600, -1.514200 43.437400, -1.510500 43.435700, -1.510100 43.433100, -1.499500 43.433000, -1.500900 43.435100, -1.497600 43.435700, -1.494700 43.433700, -1.491000 43.432600, -1.486700 43.435500, -1.475400 43.438400, -1.475300 43.436400, -1.477200 43.433000, -1.480600 43.432400, -1.483100 43.425400, -1.485900 43.420700, -1.491600 43.420300, -1.494900 43.417200, -1.503400 43.416500, -1.501700 43.411400, -1.507600 43.407300, -1.509100 43.405000, -1.517300 43.403300, -1.516300 43.396600, -1.517900 43.394100, -1.517700 43.391200))" ; fact:target 1.0 ] ,
+            [ fact:equals "6410" ; fact:value "POINT(-1.736527 43.356340)" ; fact:target 1.0 ] ,
+            [ fact:equals "64100" ; fact:value "POLYGON((-1.484500 43.456300, -1.481700 43.453900, -1.476400 43.453000, -1.473400 43.447600, -1.475100 43.443200, -1.474500 43.439300, -1.475400 43.438400, -1.486700 43.435500, -1.491000 43.432600, -1.494700 43.433700, -1.497600 43.435700, -1.500900 43.435100, -1.499500 43.433000, -1.510100 43.433100, -1.510500 43.435700, -1.514200 43.437400, -1.517100 43.437600, -1.518900 43.440600, -1.515900 43.445300, -1.516200 43.447100, -1.521600 43.449900, -1.517100 43.452500, -1.513400 43.450400, -1.503900 43.451200, -1.498100 43.449500, -1.494800 43.450500, -1.492200 43.453300, -1.489300 43.455100, -1.484500 43.456300))" ; fact:target 1.0 ] ,
+            [ fact:equals "64102" ; fact:value "POLYGON((-1.492100 43.511900, -1.487200 43.511900, -1.485500 43.514000, -1.482600 43.513300, -1.475200 43.513900, -1.468500 43.516900, -1.465800 43.516300, -1.459300 43.518900, -1.456500 43.518100, -1.454300 43.516100, -1.450000 43.516200, -1.444800 43.515200, -1.440700 43.513300, -1.437600 43.512900, -1.431200 43.514500, -1.426200 43.509500, -1.423600 43.504400, -1.418400 43.502300, -1.417300 43.499800, -1.417800 43.497000, -1.426900 43.495100, -1.434300 43.489900, -1.445100 43.486200, -1.443900 43.484200, -1.444900 43.481800, -1.445300 43.478700, -1.448900 43.476200, -1.453500 43.475000, -1.456300 43.478400, -1.457900 43.477900, -1.459900 43.480400, -1.466400 43.476300, -1.466900 43.471600, -1.469800 43.470900, -1.470300 43.468900, -1.468900 43.466800, -1.477600 43.467100, -1.481900 43.464400, -1.480600 43.462300, -1.482800 43.459200, -1.486000 43.457900, -1.484500 43.456300, -1.489300 43.455100, -1.492200 43.453300, -1.494800 43.450500, -1.494900 43.457100, -1.497300 43.463600, -1.496700 43.467800, -1.490000 43.472300, -1.490700 43.475700, -1.492500 43.477200, -1.495600 43.475600, -1.496800 43.477100, -1.504600 43.477900, -1.504900 43.481300, -1.501100 43.484400, -1.499700 43.484400, -1.495000 43.493800, -1.493700 43.498900, -1.490400 43.503000, -1.492500 43.506600, -1.492100 43.511900))" ; fact:target 1.0 ] ,
+            [ fact:equals "6412" ; fact:value "POINT(-1.201544 43.184458)" ; fact:target 1.0 ] ,
+            [ fact:equals "64122" ; fact:value "POLYGON((-1.542200 43.447600, -1.551800 43.447400, -1.555700 43.448300, -1.562300 43.451000, -1.564900 43.455600, -1.569900 43.460100, -1.576700 43.462000, -1.577100 43.462700, -1.574800 43.466900, -1.572400 43.468800, -1.568300 43.474400, -1.566400 43.480100, -1.567700 43.482700, -1.561100 43.483700, -1.558600 43.485300, -1.550400 43.492900, -1.548700 43.493100, -1.547800 43.492900, -1.535400 43.485700, -1.534400 43.468800, -1.535600 43.460900, -1.536000 43.459500, -1.539800 43.454800, -1.540500 43.451300, -1.540000 43.447600, -1.542200 43.447600))" ; fact:target 1.0 ] ,
+            [ fact:equals "64125" ; fact:value "POLYGON((-1.599600 43.414400, -1.600500 43.415000, -1.601300 43.422100, -1.604200 43.425300, -1.608500 43.427000, -1.602000 43.430800, -1.596800 43.436100, -1.591200 43.445100, -1.585200 43.451400, -1.582100 43.456200, -1.577100 43.462700, -1.576700 43.462000, -1.569900 43.460100, -1.564900 43.455600, -1.562300 43.451000, -1.555700 43.448300, -1.551800 43.447400, -1.542200 43.447600, -1.546800 43.440500, -1.552800 43.440600, -1.560000 43.442900, -1.561100 43.440400, -1.558300 43.436000, -1.563300 43.433200, -1.564000 43.429400, -1.572900 43.427400, -1.575000 43.423100, -1.578400 43.421000, -1.582400 43.416500, -1.584100 43.416000, -1.589600 43.418100, -1.595600 43.415300, -1.599600 43.414400))" ; fact:target 1.0 ] ,
+            [ fact:equals "6413" ; fact:value "POINT(-1.298067 43.476998)" ; fact:target 1.0 ] ,
+            [ fact:equals "64140" ; fact:value "POLYGON((-1.492100 43.511900, -1.490900 43.516600, -1.491400 43.521100, -1.496900 43.524800, -1.501800 43.527100, -1.500800 43.529100, -1.494000 43.528500, -1.490300 43.531400, -1.486300 43.536100, -1.478200 43.539700, -1.473900 43.537400, -1.473300 43.534800, -1.469600 43.533600, -1.468400 43.534300, -1.461900 43.532700, -1.461200 43.531400, -1.464000 43.527000, -1.464600 43.522500, -1.464200 43.520100, -1.465800 43.516300, -1.468500 43.516900, -1.475200 43.513900, -1.482600 43.513300, -1.485500 43.514000, -1.487200 43.511900, -1.492100 43.511900))" ; fact:target 1.0 ] ,
+            [ fact:equals "6422" ; fact:value "POINT(-1.166098 43.365382)" ; fact:target 1.0 ] ,
+            [ fact:equals "6424" ; fact:value "POINT(-1.631463 43.394380)" ; fact:target 1.0 ] ,
+            [ fact:equals "6426" ; fact:value "POINT(-1.530144 43.385684)" ; fact:target 1.0 ] ,
+            [ fact:equals "64304" ; fact:value "POLYGON((-1.434300 43.489900, -1.426900 43.495100, -1.417800 43.497000, -1.414400 43.497100, -1.409900 43.496800, -1.401100 43.496900, -1.395500 43.496600, -1.385300 43.497000, -1.370200 43.494900, -1.370500 43.492600, -1.377400 43.491900, -1.377800 43.490500, -1.376100 43.486800, -1.371700 43.483900, -1.373600 43.481100, -1.376600 43.481500, -1.381400 43.478500, -1.376400 43.475300, -1.378800 43.473300, -1.377900 43.469300, -1.381300 43.469700, -1.385400 43.471500, -1.387200 43.469300, -1.389800 43.468200, -1.391900 43.470100, -1.394800 43.470100, -1.397200 43.467000, -1.402800 43.466100, -1.406000 43.470200, -1.405700 43.472000, -1.409300 43.474100, -1.411700 43.477100, -1.411200 43.480100, -1.413100 43.482900, -1.413000 43.485300, -1.411300 43.487000, -1.412400 43.489200, -1.416700 43.489500, -1.418100 43.491500, -1.422200 43.489800, -1.427000 43.489700, -1.430300 43.488700, -1.434300 43.489900))" ; fact:target 1.0 ] ,
+            [ fact:equals "64407" ; fact:value "POLYGON((-1.388400 43.426200, -1.397000 43.427000, -1.406500 43.430200, -1.420100 43.441300, -1.423200 43.443700, -1.421600 43.446900, -1.422100 43.453700, -1.424900 43.460300, -1.422600 43.462900, -1.427800 43.463600, -1.435000 43.468300, -1.435000 43.470500, -1.438900 43.476700, -1.441000 43.478400, -1.440800 43.481000, -1.444900 43.481800, -1.443900 43.484200, -1.445100 43.486200, -1.434300 43.489900, -1.430300 43.488700, -1.427000 43.489700, -1.422200 43.489800, -1.418100 43.491500, -1.416700 43.489500, -1.412400 43.489200, -1.411300 43.487000, -1.413000 43.485300, -1.413100 43.482900, -1.411200 43.480100, -1.411700 43.477100, -1.409300 43.474100, -1.405700 43.472000, -1.406000 43.470200, -1.402800 43.466100, -1.397200 43.467000, -1.394800 43.470100, -1.391900 43.470100, -1.389800 43.468200, -1.387200 43.469300, -1.385400 43.471500, -1.381300 43.469700, -1.377900 43.469300, -1.374000 43.466900, -1.373600 43.465800, -1.373100 43.463900, -1.375900 43.461900, -1.374200 43.458700, -1.375300 43.457500, -1.373800 43.455200, -1.376700 43.452400, -1.375900 43.448800, -1.378200 43.447500, -1.379800 43.444600, -1.375900 43.443700, -1.370700 43.445700, -1.368400 43.443600, -1.365200 43.442700, -1.368600 43.440600, -1.369900 43.437200, -1.372600 43.435400, -1.378500 43.433700, -1.380000 43.432700, -1.379500 43.429800, -1.381000 43.428400, -1.385600 43.426500, -1.388400 43.426200))" ; fact:target 1.0 ] ,
+            [ fact:equals "64496" ; fact:value "POLYGON((-1.466900 43.471600, -1.466400 43.476300, -1.459900 43.480400, -1.457900 43.477900, -1.456300 43.478400, -1.453500 43.475000, -1.448900 43.476200, -1.445300 43.478700, -1.444900 43.481800, -1.440800 43.481000, -1.441000 43.478400, -1.438900 43.476700, -1.435000 43.470500, -1.435000 43.468300, -1.427800 43.463600, -1.422600 43.462900, -1.424900 43.460300, -1.422100 43.453700, -1.421600 43.446900, -1.423200 43.443700, -1.437500 43.446200, -1.440700 43.446400, -1.446800 43.452100, -1.454300 43.455500, -1.456600 43.459000, -1.452000 43.464200, -1.454100 43.467100, -1.458500 43.470000, -1.466900 43.471600))" ; fact:target 1.0 ] ,
+            [ fact:equals "64558" ; fact:value "POLYGON((-1.474500 43.439300, -1.475100 43.443200, -1.473400 43.447600, -1.476400 43.453000, -1.481700 43.453900, -1.484500 43.456300, -1.486000 43.457900, -1.482800 43.459200, -1.480600 43.462300, -1.481900 43.464400, -1.477600 43.467100, -1.468900 43.466800, -1.470300 43.468900, -1.469800 43.470900, -1.466900 43.471600, -1.458500 43.470000, -1.454100 43.467100, -1.452000 43.464200, -1.456600 43.459000, -1.454300 43.455500, -1.446800 43.452100, -1.440700 43.446400, -1.437500 43.446200, -1.423200 43.443700, -1.420100 43.441300, -1.406500 43.430200, -1.409200 43.428300, -1.409600 43.425000, -1.413600 43.421600, -1.422400 43.419200, -1.432600 43.418900, -1.436500 43.420100, -1.446700 43.421900, -1.452200 43.422400, -1.454100 43.424000, -1.456600 43.423900, -1.459700 43.426900, -1.460900 43.430600, -1.457100 43.432000, -1.457700 43.434000, -1.460500 43.436500, -1.463700 43.438100, -1.473100 43.438000, -1.474500 43.439300))" ; fact:target 1.0 ] .
+
+# population municipale 2022 (PMUN), summed over a group's communes
+fact:place_population a fact:Share ;
+    fact:among ex:Place ; fact:of def:population ; fact:by def:code ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8290591> ;
+    fact:at [ fact:equals "200039204" ; fact:value 39404 ; fact:target 1.0 ] ,
+            [ fact:equals "200067262" ; fact:value 1328 ; fact:target 1.0 ] ,
+            [ fact:equals "200067288" ; fact:value 10652 ; fact:target 1.0 ] ,
+            [ fact:equals "200069417" ; fact:value 22761 ; fact:target 1.0 ] ,
+            [ fact:equals "200069631" ; fact:value 10392 ; fact:target 1.0 ] ,
+            [ fact:equals "200069649" ; fact:value 11902 ; fact:target 1.0 ] ,
+            [ fact:equals "244000543" ; fact:value 8304 ; fact:target 1.0 ] ,
+            [ fact:equals "244000659" ; fact:value 10564 ; fact:target 1.0 ] ,
+            [ fact:equals "244000675" ; fact:value 56783 ; fact:target 1.0 ] ,
+            [ fact:equals "244000691" ; fact:value 6320 ; fact:target 1.0 ] ,
+            [ fact:equals "244000766" ; fact:value 12754 ; fact:target 1.0 ] ,
+            [ fact:equals "244000857" ; fact:value 11815 ; fact:target 1.0 ] ,
+            [ fact:equals "244000865" ; fact:value 70342 ; fact:target 1.0 ] ,
+            [ fact:equals "244000881" ; fact:value 2617 ; fact:target 1.0 ] ,
+            [ fact:equals "40209" ; fact:value 6194 ; fact:target 1.0 ] ,
+            [ fact:equals "40312" ; fact:value 12900 ; fact:target 1.0 ] ,
+            [ fact:equals "64024" ; fact:value 42288 ; fact:target 1.0 ] ,
+            [ fact:equals "6403" ; fact:value 25568 ; fact:target 1.0 ] ,
+            [ fact:equals "64038" ; fact:value 3588 ; fact:target 1.0 ] ,
+            [ fact:equals "6410" ; fact:value 29927 ; fact:target 1.0 ] ,
+            [ fact:equals "64100" ; fact:value 3317 ; fact:target 1.0 ] ,
+            [ fact:equals "64102" ; fact:value 53312 ; fact:target 1.0 ] ,
+            [ fact:equals "6412" ; fact:value 19739 ; fact:target 1.0 ] ,
+            [ fact:equals "64122" ; fact:value 25810 ; fact:target 1.0 ] ,
+            [ fact:equals "64125" ; fact:value 7674 ; fact:target 1.0 ] ,
+            [ fact:equals "6413" ; fact:value 11930 ; fact:target 1.0 ] ,
+            [ fact:equals "64140" ; fact:value 8934 ; fact:target 1.0 ] ,
+            [ fact:equals "6422" ; fact:value 20602 ; fact:target 1.0 ] ,
+            [ fact:equals "6424" ; fact:value 21962 ; fact:target 1.0 ] ,
+            [ fact:equals "6426" ; fact:value 27318 ; fact:target 1.0 ] ,
+            [ fact:equals "64304" ; fact:value 2736 ; fact:target 1.0 ] ,
+            [ fact:equals "64407" ; fact:value 5353 ; fact:target 1.0 ] ,
+            [ fact:equals "64496" ; fact:value 5779 ; fact:target 1.0 ] ,
+            [ fact:equals "64558" ; fact:value 2957 ; fact:target 1.0 ] .
+
+# the commuters above living in the place (sum of IPONDI, to 0.1; 0 where they only work): the page draws 1% of their sum
+fact:place_commuters a fact:Share ;
+    fact:among ex:Place ; fact:of def:commuters ; fact:by def:code ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "200039204" ; fact:value 198.7 ; fact:target 1.0 ] ,
+            [ fact:equals "200067262" ; fact:value 18.6 ; fact:target 1.0 ] ,
+            [ fact:equals "200067288" ; fact:value 250.0 ; fact:target 1.0 ] ,
+            [ fact:equals "200069417" ; fact:value 1190.4 ; fact:target 1.0 ] ,
+            [ fact:equals "200069631" ; fact:value 68.6 ; fact:target 1.0 ] ,
+            [ fact:equals "200069649" ; fact:value 30.2 ; fact:target 1.0 ] ,
+            [ fact:equals "244000543" ; fact:value 10.1 ; fact:target 1.0 ] ,
+            [ fact:equals "244000659" ; fact:value 2394.9 ; fact:target 1.0 ] ,
+            [ fact:equals "244000675" ; fact:value 673.4 ; fact:target 1.0 ] ,
+            [ fact:equals "244000691" ; fact:value 19.7 ; fact:target 1.0 ] ,
+            [ fact:equals "244000766" ; fact:value 50.8 ; fact:target 1.0 ] ,
+            [ fact:equals "244000857" ; fact:value 39.9 ; fact:target 1.0 ] ,
+            [ fact:equals "244000865" ; fact:value 4601.1 ; fact:target 1.0 ] ,
+            [ fact:equals "244000881" ; fact:value 24.8 ; fact:target 1.0 ] ,
+            [ fact:equals "40209" ; fact:value 2469.2 ; fact:target 1.0 ] ,
+            [ fact:equals "40312" ; fact:value 5187.5 ; fact:target 1.0 ] ,
+            [ fact:equals "64024" ; fact:value 15281.5 ; fact:target 1.0 ] ,
+            [ fact:equals "6403" ; fact:value 3640.4 ; fact:target 1.0 ] ,
+            [ fact:equals "64038" ; fact:value 1293.2 ; fact:target 1.0 ] ,
+            [ fact:equals "6410" ; fact:value 1501.5 ; fact:target 1.0 ] ,
+            [ fact:equals "64100" ; fact:value 1447.4 ; fact:target 1.0 ] ,
+            [ fact:equals "64102" ; fact:value 22217.0 ; fact:target 1.0 ] ,
+            [ fact:equals "6412" ; fact:value 587.8 ; fact:target 1.0 ] ,
+            [ fact:equals "64122" ; fact:value 8126.2 ; fact:target 1.0 ] ,
+            [ fact:equals "64125" ; fact:value 2876.9 ; fact:target 1.0 ] ,
+            [ fact:equals "6413" ; fact:value 2672.2 ; fact:target 1.0 ] ,
+            [ fact:equals "64140" ; fact:value 3632.2 ; fact:target 1.0 ] ,
+            [ fact:equals "6422" ; fact:value 1275.3 ; fact:target 1.0 ] ,
+            [ fact:equals "6424" ; fact:value 1394.7 ; fact:target 1.0 ] ,
+            [ fact:equals "6426" ; fact:value 4253.9 ; fact:target 1.0 ] ,
+            [ fact:equals "64304" ; fact:value 1150.8 ; fact:target 1.0 ] ,
+            [ fact:equals "64407" ; fact:value 2325.2 ; fact:target 1.0 ] ,
+            [ fact:equals "64496" ; fact:value 2400.8 ; fact:target 1.0 ] ,
+            [ fact:equals "64558" ; fact:value 1321.5 ; fact:target 1.0 ] .
+
+# ---- Commuters
+
+# P(ring): living in one of the 13 core communes or outside them, drawn first so that an outer home's
+# unstated work shares fall back to P(work | ring = outer), the core communes only (the census scope)
+fact:ring a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:ring ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:value "core" ; fact:target 0.7368930030274041 ] ,
+            [ fact:value "outer" ; fact:target 0.26310699697259604 ] .
+
+# P(home = h | ring): each home's commuters over its ring's
+fact:home_given_ring a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:home ; fact:by def:ring ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "core" ; fact:value "40209" ; fact:target 0.03541079899480608 ] ,
+            [ fact:equals "core" ; fact:value "40312" ; fact:target 0.07439515208327036 ] ,
+            [ fact:equals "core" ; fact:value "64024" ; fact:target 0.21915429988192853 ] ,
+            [ fact:equals "core" ; fact:value "64038" ; fact:target 0.018545496686309514 ] ,
+            [ fact:equals "core" ; fact:value "64100" ; fact:target 0.020757931210876688 ] ,
+            [ fact:equals "core" ; fact:value "64102" ; fact:target 0.3186177724756659 ] ,
+            [ fact:equals "core" ; fact:value "64122" ; fact:target 0.11653884297855564 ] ,
+            [ fact:equals "core" ; fact:value "64125" ; fact:target 0.04125769977163281 ] ,
+            [ fact:equals "core" ; fact:value "64140" ; fact:target 0.05208962329149987 ] ,
+            [ fact:equals "core" ; fact:value "64304" ; fact:target 0.01650419055760008 ] ,
+            [ fact:equals "core" ; fact:value "64407" ; fact:target 0.03334611817332994 ] ,
+            [ fact:equals "core" ; fact:value "64496" ; fact:target 0.034430718709871515 ] ,
+            [ fact:equals "core" ; fact:value "64558" ; fact:target 0.018951355184653056 ] ,
+            [ fact:equals "outer" ; fact:value "200039204" ; fact:target 0.007979601346047638 ] ,
+            [ fact:equals "outer" ; fact:value "200067262" ; fact:target 0.0007456280887346907 ] ,
+            [ fact:equals "outer" ; fact:value "200067288" ; fact:target 0.010042658498528971 ] ,
+            [ fact:equals "outer" ; fact:value "200069417" ; fact:target 0.04781444380548701 ] ,
+            [ fact:equals "outer" ; fact:value "200069631" ; fact:target 0.0027552467599684972 ] ,
+            [ fact:equals "outer" ; fact:value "200069649" ; fact:target 0.0012119144236043351 ] ,
+            [ fact:equals "outer" ; fact:value "244000543" ; fact:target 0.000404873870623437 ] ,
+            [ fact:equals "outer" ; fact:value "244000659" ; fact:target 0.09619226952434161 ] ,
+            [ fact:equals "outer" ; fact:value "244000675" ; fact:target 0.027046414040851872 ] ,
+            [ fact:equals "outer" ; fact:value "244000691" ; fact:target 0.0007902873966685527 ] ,
+            [ fact:equals "outer" ; fact:value "244000766" ; fact:target 0.0020403770748243493 ] ,
+            [ fact:equals "outer" ; fact:value "244000857" ; fact:target 0.0016032952038165923 ] ,
+            [ fact:equals "outer" ; fact:value "244000865" ; fact:target 0.1848048386900178 ] ,
+            [ fact:equals "outer" ; fact:value "244000881" ; fact:target 0.0009955672245731029 ] ,
+            [ fact:equals "outer" ; fact:value "6403" ; fact:target 0.1462181103963611 ] ,
+            [ fact:equals "outer" ; fact:value "6410" ; fact:target 0.06030779802714578 ] ,
+            [ fact:equals "outer" ; fact:value "6412" ; fact:target 0.023608656212045744 ] ,
+            [ fact:equals "outer" ; fact:value "6413" ; fact:target 0.10733257687537412 ] ,
+            [ fact:equals "outer" ; fact:value "6422" ; fact:target 0.05122292045296663 ] ,
+            [ fact:equals "outer" ; fact:value "6424" ; fact:target 0.05601950398367708 ] ,
+            [ fact:equals "outer" ; fact:value "6426" ; fact:target 0.17086301810434112 ] .
+
+# P(work = w | ring): the broader figure for a home whose work shares are not stated
+fact:work_given_ring a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:work ; fact:by def:ring ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "core" ; fact:value "200039204" ; fact:target 0.002365618881151282 ] ,
+            [ fact:equals "core" ; fact:value "200067262" ; fact:target 6.736025563029604e-05 ] ,
+            [ fact:equals "core" ; fact:value "200067288" ; fact:target 0.0011563614849152677 ] ,
+            [ fact:equals "core" ; fact:value "200069417" ; fact:target 0.002291909553718815 ] ,
+            [ fact:equals "core" ; fact:value "200069631" ; fact:target 0.0003463082796015132 ] ,
+            [ fact:equals "core" ; fact:value "200069649" ; fact:target 0.00045874989483607063 ] ,
+            [ fact:equals "core" ; fact:value "244000659" ; fact:target 0.012198622302963303 ] ,
+            [ fact:equals "core" ; fact:value "244000675" ; fact:target 0.006842811999609743 ] ,
+            [ fact:equals "core" ; fact:value "244000691" ; fact:target 0.00012000108187919738 ] ,
+            [ fact:equals "core" ; fact:value "244000766" ; fact:target 0.0007148777086450231 ] ,
+            [ fact:equals "core" ; fact:value "244000857" ; fact:target 0.0005658180985373305 ] ,
+            [ fact:equals "core" ; fact:value "244000865" ; fact:target 0.025781903649589214 ] ,
+            [ fact:equals "core" ; fact:value "40209" ; fact:target 0.007946952822982932 ] ,
+            [ fact:equals "core" ; fact:value "40312" ; fact:target 0.04977256571070265 ] ,
+            [ fact:equals "core" ; fact:value "64024" ; fact:target 0.2016316900482875 ] ,
+            [ fact:equals "core" ; fact:value "6403" ; fact:target 0.01854102115783345 ] ,
+            [ fact:equals "core" ; fact:value "64038" ; fact:target 0.008163434982188331 ] ,
+            [ fact:equals "core" ; fact:value "6410" ; fact:target 0.011753619365044841 ] ,
+            [ fact:equals "core" ; fact:value "64100" ; fact:target 0.007845178450884192 ] ,
+            [ fact:equals "core" ; fact:value "64102" ; fact:target 0.32792588935004646 ] ,
+            [ fact:equals "core" ; fact:value "6412" ; fact:target 0.0020915220088496733 ] ,
+            [ fact:equals "core" ; fact:value "64122" ; fact:target 0.15488542368271185 ] ,
+            [ fact:equals "core" ; fact:value "64125" ; fact:target 0.037102044887395595 ] ,
+            [ fact:equals "core" ; fact:value "6413" ; fact:target 0.0057159198910973165 ] ,
+            [ fact:equals "core" ; fact:value "64140" ; fact:target 0.016576336749349687 ] ,
+            [ fact:equals "core" ; fact:value "6422" ; fact:target 0.0043965302370111555 ] ,
+            [ fact:equals "core" ; fact:value "6424" ; fact:target 0.025946853136659776 ] ,
+            [ fact:equals "core" ; fact:value "6426" ; fact:target 0.014860628230002821 ] ,
+            [ fact:equals "core" ; fact:value "64304" ; fact:target 0.007266279925126805 ] ,
+            [ fact:equals "core" ; fact:value "64407" ; fact:target 0.020712568382966815 ] ,
+            [ fact:equals "core" ; fact:value "64496" ; fact:target 0.01937812326085563 ] ,
+            [ fact:equals "core" ; fact:value "64558" ; fact:target 0.004577074528925419 ] ,
+            [ fact:equals "outer" ; fact:value "40209" ; fact:target 0.008028832867329899 ] ,
+            [ fact:equals "outer" ; fact:value "40312" ; fact:target 0.0848497010477481 ] ,
+            [ fact:equals "outer" ; fact:value "64024" ; fact:target 0.2004277798191072 ] ,
+            [ fact:equals "outer" ; fact:value "64038" ; fact:target 0.01305331134632806 ] ,
+            [ fact:equals "outer" ; fact:value "64100" ; fact:target 0.013933841580192672 ] ,
+            [ fact:equals "outer" ; fact:value "64102" ; fact:target 0.40483698266869966 ] ,
+            [ fact:equals "outer" ; fact:value "64122" ; fact:target 0.11427731451063512 ] ,
+            [ fact:equals "outer" ; fact:value "64125" ; fact:target 0.05916612529144464 ] ,
+            [ fact:equals "outer" ; fact:value "64140" ; fact:target 0.01793592678857508 ] ,
+            [ fact:equals "outer" ; fact:value "64304" ; fact:target 0.012930052852624828 ] ,
+            [ fact:equals "outer" ; fact:value "64407" ; fact:target 0.04288838259257178 ] ,
+            [ fact:equals "outer" ; fact:value "64496" ; fact:target 0.02323799033783814 ] ,
+            [ fact:equals "outer" ; fact:value "64558" ; fact:target 0.004433758296904822 ] .
+
+# P(work = w | home = h) where |W_hw - T_h P(w | ring)| >= 100: 77 of 497 pairs
+fact:work_given_home a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:work ; fact:by def:home ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "244000659" ; fact:value "40312" ; fact:target 0.15073601349244592 ] ,
+            [ fact:equals "244000659" ; fact:value "64122" ; fact:target 0.046302047676314004 ] ,
+            [ fact:equals "244000865" ; fact:value "40312" ; fact:target 0.1748815367257871 ] ,
+            [ fact:equals "244000865" ; fact:value "64122" ; fact:target 0.08375477764358182 ] ,
+            [ fact:equals "244000865" ; fact:value "64125" ; fact:target 0.01435790975420641 ] ,
+            [ fact:equals "40209" ; fact:value "244000865" ; fact:target 0.1253541702671506 ] ,
+            [ fact:equals "40209" ; fact:value "40209" ; fact:target 0.1418296520196927 ] ,
+            [ fact:equals "40209" ; fact:value "40312" ; fact:target 0.11485890171246574 ] ,
+            [ fact:equals "40209" ; fact:value "64024" ; fact:target 0.12894129197958587 ] ,
+            [ fact:equals "40209" ; fact:value "64102" ; fact:target 0.23588822399863607 ] ,
+            [ fact:equals "40209" ; fact:value "64122" ; fact:target 0.04780877351479533 ] ,
+            [ fact:equals "40312" ; fact:value "244000659" ; fact:target 0.03215068914617489 ] ,
+            [ fact:equals "40312" ; fact:value "244000865" ; fact:target 0.06685599012421618 ] ,
+            [ fact:equals "40312" ; fact:value "40312" ; fact:target 0.2591944110047915 ] ,
+            [ fact:equals "40312" ; fact:value "64024" ; fact:target 0.1400997354096872 ] ,
+            [ fact:equals "40312" ; fact:value "64102" ; fact:target 0.27949737748857684 ] ,
+            [ fact:equals "40312" ; fact:value "64122" ; fact:target 0.05714352214756204 ] ,
+            [ fact:equals "40312" ; fact:value "64125" ; fact:target 0.01075070066711772 ] ,
+            [ fact:equals "64024" ; fact:value "244000865" ; fact:target 0.012551107603050001 ] ,
+            [ fact:equals "64024" ; fact:value "40312" ; fact:target 0.021040901283017756 ] ,
+            [ fact:equals "64024" ; fact:value "64024" ; fact:target 0.41859330403174866 ] ,
+            [ fact:equals "64024" ; fact:value "64102" ; fact:target 0.23256177890011606 ] ,
+            [ fact:equals "64024" ; fact:value "64125" ; fact:target 0.029197794470022756 ] ,
+            [ fact:equals "64024" ; fact:value "64140" ; fact:target 0.006388204627035763 ] ,
+            [ fact:equals "64024" ; fact:value "64407" ; fact:target 0.011371933494110423 ] ,
+            [ fact:equals "64024" ; fact:value "64496" ; fact:target 0.008656597650131652 ] ,
+            [ fact:equals "6403" ; fact:value "40312" ; fact:target 0.04416700496924228 ] ,
+            [ fact:equals "6403" ; fact:value "64102" ; fact:target 0.45519995676107355 ] ,
+            [ fact:equals "64038" ; fact:value "64024" ; fact:target 0.1196911196911197 ] ,
+            [ fact:equals "64038" ; fact:value "64038" ; fact:target 0.22393822393822396 ] ,
+            [ fact:equals "64038" ; fact:value "64102" ; fact:target 0.22007722007722008 ] ,
+            [ fact:equals "6410" ; fact:value "64122" ; fact:target 0.20421831152442851 ] ,
+            [ fact:equals "6410" ; fact:value "64125" ; fact:target 0.12917112408784684 ] ,
+            [ fact:equals "64100" ; fact:value "64100" ; fact:target 0.0926529828884935 ] ,
+            [ fact:equals "64102" ; fact:value "40209" ; fact:target 0.002215044678320353 ] ,
+            [ fact:equals "64102" ; fact:value "40312" ; fact:target 0.029201385630758445 ] ,
+            [ fact:equals "64102" ; fact:value "64024" ; fact:target 0.15015102935262764 ] ,
+            [ fact:equals "64102" ; fact:value "64038" ; fact:target 0.0035319221988339847 ] ,
+            [ fact:equals "64102" ; fact:value "64102" ; fact:target 0.5134053992120398 ] ,
+            [ fact:equals "64102" ; fact:value "64122" ; fact:target 0.08065954415369987 ] ,
+            [ fact:equals "64102" ; fact:value "64125" ; fact:target 0.022443015662460243 ] ,
+            [ fact:equals "64122" ; fact:value "244000865" ; fact:target 0.013089791751118457 ] ,
+            [ fact:equals "64122" ; fact:value "40312" ; fact:target 0.009929714906434885 ] ,
+            [ fact:equals "64122" ; fact:value "64024" ; fact:target 0.11741619373478997 ] ,
+            [ fact:equals "64122" ; fact:value "64102" ; fact:target 0.12881268022808828 ] ,
+            [ fact:equals "64122" ; fact:value "64122" ; fact:target 0.5857392004146615 ] ,
+            [ fact:equals "64122" ; fact:value "64140" ; fact:target 0.002129325473790788 ] ,
+            [ fact:equals "64122" ; fact:value "64407" ; fact:target 0.004882265516575946 ] ,
+            [ fact:equals "64122" ; fact:value "64496" ; fact:target 0.004655060812269833 ] ,
+            [ fact:equals "64125" ; fact:value "40312" ; fact:target 0.0121317157712305 ] ,
+            [ fact:equals "64125" ; fact:value "64024" ; fact:target 0.11091854419410745 ] ,
+            [ fact:equals "64125" ; fact:value "64102" ; fact:target 0.11611785095320624 ] ,
+            [ fact:equals "64125" ; fact:value "64125" ; fact:target 0.34488734835355284 ] ,
+            [ fact:equals "64125" ; fact:value "6424" ; fact:target 0.11785095320623916 ] ,
+            [ fact:equals "6413" ; fact:value "40312" ; fact:target 0.03440858336340189 ] ,
+            [ fact:equals "64140" ; fact:value "40312" ; fact:target 0.1056908597782476 ] ,
+            [ fact:equals "64140" ; fact:value "64122" ; fact:target 0.06186485541908227 ] ,
+            [ fact:equals "64140" ; fact:value "64140" ; fact:target 0.13644345570416977 ] ,
+            [ fact:equals "6422" ; fact:value "64102" ; fact:target 0.4858649795224649 ] ,
+            [ fact:equals "6424" ; fact:value "64102" ; fact:target 0.3094189235104472 ] ,
+            [ fact:equals "6424" ; fact:value "64122" ; fact:target 0.20704232546308587 ] ,
+            [ fact:equals "6424" ; fact:value "64125" ; fact:target 0.14749518767108144 ] ,
+            [ fact:equals "6426" ; fact:value "40312" ; fact:target 0.03335935106506891 ] ,
+            [ fact:equals "6426" ; fact:value "64024" ; fact:target 0.2287270204420265 ] ,
+            [ fact:equals "6426" ; fact:value "64102" ; fact:target 0.3263146646334104 ] ,
+            [ fact:equals "6426" ; fact:value "64122" ; fact:target 0.17401239753662914 ] ,
+            [ fact:equals "6426" ; fact:value "64125" ; fact:target 0.1245411982015533 ] ,
+            [ fact:equals "6426" ; fact:value "64407" ; fact:target 0.01915892253683471 ] ,
+            [ fact:equals "64407" ; fact:value "64024" ; fact:target 0.12030673051857058 ] ,
+            [ fact:equals "64407" ; fact:value "64122" ; fact:target 0.04204489955478597 ] ,
+            [ fact:equals "64407" ; fact:value "64407" ; fact:target 0.16481746889855928 ] ,
+            [ fact:equals "64496" ; fact:value "64024" ; fact:target 0.14479668795620182 ] ,
+            [ fact:equals "64496" ; fact:value "64122" ; fact:target 0.04809381344994445 ] ,
+            [ fact:equals "64496" ; fact:value "64496" ; fact:target 0.15931880340123858 ] ,
+            [ fact:equals "64558" ; fact:value "64102" ; fact:target 0.41366948951779825 ] ,
+            [ fact:equals "64558" ; fact:value "64122" ; fact:target 0.05963180335322352 ] ,
+            [ fact:equals "64558" ; fact:value "64558" ; fact:target 0.13810006780666725 ] .
+
+# P(mode) over all commuters
+fact:mode a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:value "bike" ; fact:target 0.031403909396366066 ] ,
+            [ fact:value "bus" ; fact:target 0.05106615800213011 ] ,
+            [ fact:value "car" ; fact:target 0.8753757006195746 ] ,
+            [ fact:value "walk" ; fact:target 0.04215423198192942 ] .
+
+# P(mode | home = h), stated whole where a mode differs from P(mode) by >= 100 workers: 19 of 34 homes
+fact:mode_given_home a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ; fact:by def:home ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "200069417" ; fact:value "bike" ; fact:target 0.0 ] ,
+            [ fact:equals "200069417" ; fact:value "bus" ; fact:target 0.017441190846297062 ] ,
+            [ fact:equals "200069417" ; fact:value "car" ; fact:target 0.982558809153703 ] ,
+            [ fact:equals "200069417" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "244000659" ; fact:value "bike" ; fact:target 0.0 ] ,
+            [ fact:equals "244000659" ; fact:value "bus" ; fact:target 0.010484599357750953 ] ,
+            [ fact:equals "244000659" ; fact:value "car" ; fact:target 0.9872112223783833 ] ,
+            [ fact:equals "244000659" ; fact:value "walk" ; fact:target 0.0023041782638657947 ] ,
+            [ fact:equals "244000865" ; fact:value "bike" ; fact:target 0.0010469847597453436 ] ,
+            [ fact:equals "244000865" ; fact:value "bus" ; fact:target 0.01644427134803197 ] ,
+            [ fact:equals "244000865" ; fact:value "car" ; fact:target 0.9790641947971795 ] ,
+            [ fact:equals "244000865" ; fact:value "walk" ; fact:target 0.003444549095043006 ] ,
+            [ fact:equals "40209" ; fact:value "bike" ; fact:target 0.019058134082381772 ] ,
+            [ fact:equals "40209" ; fact:value "bus" ; fact:target 0.024792137323992634 ] ,
+            [ fact:equals "40209" ; fact:value "car" ; fact:target 0.9331677254067177 ] ,
+            [ fact:equals "40209" ; fact:value "walk" ; fact:target 0.022982003186907924 ] ,
+            [ fact:equals "40312" ; fact:value "bike" ; fact:target 0.0264154240284202 ] ,
+            [ fact:equals "40312" ; fact:value "bus" ; fact:target 0.049909900429827285 ] ,
+            [ fact:equals "40312" ; fact:value "car" ; fact:target 0.8982282641170443 ] ,
+            [ fact:equals "40312" ; fact:value "walk" ; fact:target 0.025446411424708274 ] ,
+            [ fact:equals "64024" ; fact:value "bike" ; fact:target 0.0477893306896987 ] ,
+            [ fact:equals "64024" ; fact:value "bus" ; fact:target 0.05676322508084065 ] ,
+            [ fact:equals "64024" ; fact:value "car" ; fact:target 0.86148982318637 ] ,
+            [ fact:equals "64024" ; fact:value "walk" ; fact:target 0.033957621043090705 ] ,
+            [ fact:equals "6403" ; fact:value "bike" ; fact:target 0.0054879332655007424 ] ,
+            [ fact:equals "6403" ; fact:value "bus" ; fact:target 0.0203378360001009 ] ,
+            [ fact:equals "6403" ; fact:value "car" ; fact:target 0.9741742307343985 ] ,
+            [ fact:equals "6403" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "64038" ; fact:value "bike" ; fact:target 0.007722007722007722 ] ,
+            [ fact:equals "64038" ; fact:value "bus" ; fact:target 0.015444015444015444 ] ,
+            [ fact:equals "64038" ; fact:value "car" ; fact:target 0.9652509652509653 ] ,
+            [ fact:equals "64038" ; fact:value "walk" ; fact:target 0.011583011583011584 ] ,
+            [ fact:equals "64100" ; fact:value "bike" ; fact:target 0.0 ] ,
+            [ fact:equals "64100" ; fact:value "bus" ; fact:target 0.007308546016497593 ] ,
+            [ fact:equals "64100" ; fact:value "car" ; fact:target 0.9926914539835024 ] ,
+            [ fact:equals "64100" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "64102" ; fact:value "bike" ; fact:target 0.05900764097523 ] ,
+            [ fact:equals "64102" ; fact:value "bus" ; fact:target 0.09844642691836457 ] ,
+            [ fact:equals "64102" ; fact:value "car" ; fact:target 0.7549286351059701 ] ,
+            [ fact:equals "64102" ; fact:value "walk" ; fact:target 0.08761729700043527 ] ,
+            [ fact:equals "64122" ; fact:value "bike" ; fact:target 0.05023982322292633 ] ,
+            [ fact:equals "64122" ; fact:value "bus" ; fact:target 0.0528825505331732 ] ,
+            [ fact:equals "64122" ; fact:value "car" ; fact:target 0.7628787350805621 ] ,
+            [ fact:equals "64122" ; fact:value "walk" ; fact:target 0.13399889116333824 ] ,
+            [ fact:equals "64125" ; fact:value "bike" ; fact:target 0.02772963604852686 ] ,
+            [ fact:equals "64125" ; fact:value "bus" ; fact:target 0.02772963604852686 ] ,
+            [ fact:equals "64125" ; fact:value "car" ; fact:target 0.9185441941074524 ] ,
+            [ fact:equals "64125" ; fact:value "walk" ; fact:target 0.025996533795493937 ] ,
+            [ fact:equals "6413" ; fact:value "bike" ; fact:target 0.005613876732598912 ] ,
+            [ fact:equals "6413" ; fact:value "bus" ; fact:target 0.014995351254567383 ] ,
+            [ fact:equals "6413" ; fact:value "car" ; fact:target 0.9793907720128339 ] ,
+            [ fact:equals "6413" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "64140" ; fact:value "bike" ; fact:target 0.01966758625576243 ] ,
+            [ fact:equals "64140" ; fact:value "bus" ; fact:target 0.0422415494194159 ] ,
+            [ fact:equals "64140" ; fact:value "car" ; fact:target 0.9239950240244336 ] ,
+            [ fact:equals "64140" ; fact:value "walk" ; fact:target 0.014095840300388213 ] ,
+            [ fact:equals "6422" ; fact:value "bike" ; fact:target 0.0 ] ,
+            [ fact:equals "6422" ; fact:value "bus" ; fact:target 0.03213289621223321 ] ,
+            [ fact:equals "6422" ; fact:value "car" ; fact:target 0.9678671037877669 ] ,
+            [ fact:equals "6422" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "6426" ; fact:value "bike" ; fact:target 0.0 ] ,
+            [ fact:equals "6426" ; fact:value "bus" ; fact:target 0.026293487500928386 ] ,
+            [ fact:equals "6426" ; fact:value "car" ; fact:target 0.9724724503225473 ] ,
+            [ fact:equals "6426" ; fact:value "walk" ; fact:target 0.0012340621765243483 ] ,
+            [ fact:equals "64304" ; fact:value "bike" ; fact:target 0.009367846890746252 ] ,
+            [ fact:equals "64304" ; fact:value "bus" ; fact:target 0.009367846890746252 ] ,
+            [ fact:equals "64304" ; fact:value "car" ; fact:target 0.9812643062185076 ] ,
+            [ fact:equals "64304" ; fact:value "walk" ; fact:target 0.0 ] ,
+            [ fact:equals "64407" ; fact:value "bike" ; fact:target 0.004561699405028131 ] ,
+            [ fact:equals "64407" ; fact:value "bus" ; fact:target 0.0067290026206327175 ] ,
+            [ fact:equals "64407" ; fact:value "car" ; fact:target 0.9776697859405676 ] ,
+            [ fact:equals "64407" ; fact:value "walk" ; fact:target 0.011039512033771692 ] ,
+            [ fact:equals "64558" ; fact:value "bike" ; fact:target 0.007706619644718421 ] ,
+            [ fact:equals "64558" ; fact:value "bus" ; fact:target 0.0080983948913854 ] ,
+            [ fact:equals "64558" ; fact:value "car" ; fact:target 0.9841949854638963 ] ,
+            [ fact:equals "64558" ; fact:value "walk" ; fact:target 0.0 ] .
+
+# P(mode | home = 40312, work = w), stated whole where a mode differs from P(mode | home) by >= 100 workers
+fact:mode_given_home_work.40312 a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
+    fact:where [ fact:on def:home ; fact:equals "40312" ] ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "40312" ; fact:value "bike" ; fact:target 0.053679315296120016 ] ,
+            [ fact:equals "40312" ; fact:value "bus" ; fact:target 0.04056684877443493 ] ,
+            [ fact:equals "40312" ; fact:value "car" ; fact:target 0.8107549274004952 ] ,
+            [ fact:equals "40312" ; fact:value "walk" ; fact:target 0.09499890852894988 ] .
+
+# P(mode | home = 64024, work = w), stated whole where a mode differs from P(mode | home) by >= 100 workers
+fact:mode_given_home_work.64024 a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
+    fact:where [ fact:on def:home ; fact:equals "64024" ] ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "64024" ; fact:value "bike" ; fact:target 0.060584325337432944 ] ,
+            [ fact:equals "64024" ; fact:value "bus" ; fact:target 0.04927202681499496 ] ,
+            [ fact:equals "64024" ; fact:value "car" ; fact:target 0.8179284841049225 ] ,
+            [ fact:equals "64024" ; fact:value "walk" ; fact:target 0.07221516374264965 ] .
+
+# P(mode | home = 64102, work = w), stated whole where a mode differs from P(mode | home) by >= 100 workers
+fact:mode_given_home_work.64102 a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
+    fact:where [ fact:on def:home ; fact:equals "64102" ] ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "64024" ; fact:value "bike" ; fact:target 0.055025519131776356 ] ,
+            [ fact:equals "64024" ; fact:value "bus" ; fact:target 0.12681112851834014 ] ,
+            [ fact:equals "64024" ; fact:value "car" ; fact:target 0.800405965853529 ] ,
+            [ fact:equals "64024" ; fact:value "walk" ; fact:target 0.0177573864963545 ] ,
+            [ fact:equals "64102" ; fact:value "bike" ; fact:target 0.08729262068852407 ] ,
+            [ fact:equals "64102" ; fact:value "bus" ; fact:target 0.09150826468148655 ] ,
+            [ fact:equals "64102" ; fact:value "car" ; fact:target 0.6625133082488728 ] ,
+            [ fact:equals "64102" ; fact:value "walk" ; fact:target 0.15868580638111662 ] ,
+            [ fact:equals "64122" ; fact:value "bike" ; fact:target 0.014415558776992016 ] ,
+            [ fact:equals "64122" ; fact:value "bus" ; fact:target 0.1648986528956954 ] ,
+            [ fact:equals "64122" ; fact:value "car" ; fact:target 0.8059729631675511 ] ,
+            [ fact:equals "64122" ; fact:value "walk" ; fact:target 0.014712825159761363 ] .
+
+# P(mode | home = 64122, work = w), stated whole where a mode differs from P(mode | home) by >= 100 workers
+fact:mode_given_home_work.64122 a fact:Share ;
+    fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
+    fact:where [ fact:on def:home ; fact:equals "64122" ] ;
+    fact:tolerance 0.0 ; dct:source <https://www.insee.fr/fr/statistiques/8589904> ;
+    fact:at [ fact:equals "64024" ; fact:value "bike" ; fact:target 0.04327300012765056 ] ,
+            [ fact:equals "64024" ; fact:value "bus" ; fact:target 0.06374043434638144 ] ,
+            [ fact:equals "64024" ; fact:value "car" ; fact:target 0.8836542352348886 ] ,
+            [ fact:equals "64024" ; fact:value "walk" ; fact:target 0.009332330291079357 ] ,
+            [ fact:equals "64102" ; fact:value "bike" ; fact:target 0.024098969894536637 ] ,
+            [ fact:equals "64102" ; fact:value "bus" ; fact:target 0.06929641952133424 ] ,
+            [ fact:equals "64102" ; fact:value "car" ; fact:target 0.8967398468863347 ] ,
+            [ fact:equals "64102" ; fact:value "walk" ; fact:target 0.009864763697794432 ] ,
+            [ fact:equals "64122" ; fact:value "bike" ; fact:target 0.0655056333118127 ] ,
+            [ fact:equals "64122" ; fact:value "bus" ; fact:target 0.05379432663090886 ] ,
+            [ fact:equals "64122" ; fact:value "car" ; fact:target 0.6565595209928943 ] ,
+            [ fact:equals "64122" ; fact:value "walk" ; fact:target 0.2241405190643842 ] .

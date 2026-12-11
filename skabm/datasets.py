@@ -105,7 +105,7 @@ def _support(col: str, facts: list[shacl_repair.Fact], ranges: dict) -> pl.Serie
     named = {f.value for f in facts if f.of == col and f.kind == "Share"} | {
         v for f in facts for c, v in f.where if c == col
     }
-    numbers = pl.Series(col, sorted(named), pl.String).cast(pl.Float64, strict=False)
+    numbers = sorted(v for v in named if isinstance(v, float))
     if col in ranges:
         lo, hi = ranges[col]
         if (
@@ -125,7 +125,9 @@ def _support(col: str, facts: list[shacl_repair.Fact], ranges: dict) -> pl.Serie
         )
     if named <= {"true", "false"}:
         return pl.Series(col, [False, True])
-    return numbers.sort() if not numbers.null_count() else pl.Series(col, sorted(named))
+    if len(numbers) == len(named):
+        return pl.Series(col, numbers)
+    return pl.Series(col, sorted(map(str, named)))  # labels, "64102" among them
 
 
 def _maxent(
@@ -193,8 +195,8 @@ def generate(
     exponentially, and a mean of logs makes it a power law.  A link column (``fact:Link``)
     takes the ids of the class its template points at, in proportion to their
     ``fact:weight`` column, so a class is drawn after those it links to.  Counts are
-    rounded cumulatively: a group keeps its size, each count is within one agent of its
-    share.
+    rounded cumulatively from a random offset: a group keeps its size, each count is within
+    one agent of its share, and many small groups add up to the shares.
     """
     m, fs = _facts(facts)
     ranges = {
@@ -264,7 +266,9 @@ def generate(
             else:
                 values = _support(col, about, ranges)
                 P = np.full((groups.height, len(values)), 1.0 / len(values))
-            cum = np.rint(n[:, None] * np.cumsum(P, 1))
+            # from a random offset per group: a group of one agent takes each value with its
+            # probability, where rounding to the nearest would always give it the likeliest
+            cum = np.floor(n[:, None] * np.cumsum(P, 1) + rng.random((len(n), 1)))
             cum[:, -1] = n
             out = out.with_columns(
                 _deal(

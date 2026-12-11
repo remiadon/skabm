@@ -25,7 +25,7 @@ from scipy.optimize import LinearConstraint, milp
 SHAPES = Path(__file__).with_suffix(".ttl").read_text()
 _FACT = "http://example.net/skabm/fact#"
 _READ = f"""PREFIX fact: <{_FACT}>
-SELECT ?fact ?kind ?among ?of ?value ?log ?target ?tolerance ?on ?equals ?weight WHERE {{
+SELECT ?fact ?kind ?among ?of ?value ?vnum ?log ?target ?tolerance ?on ?equals ?enum ?weight WHERE {{
   ?f a ?k ; fact:among ?c ; fact:of ?o .
   VALUES ?k {{ fact:Mean fact:Share fact:Link }}
   OPTIONAL {{ ?f fact:target ?tg }}  OPTIONAL {{ ?f fact:weight ?wt }}  BIND(STR(?wt) AS ?weight)
@@ -35,6 +35,7 @@ SELECT ?fact ?kind ?among ?of ?value ?log ?target ?tolerance ?on ?equals ?weight
   OPTIONAL {{ ?f fact:where ?w . ?w fact:on ?n ; fact:equals ?e }}
   BIND(STR(?f) AS ?fact) BIND(STRAFTER(STR(?k), "#") AS ?kind) BIND(STR(?c) AS ?among) BIND(STR(?o) AS ?of)
   BIND(STR(?v) AS ?value) BIND(STR(?n) AS ?on) BIND(STR(?e) AS ?equals)
+  BIND(isNumeric(?v) AS ?vnum) BIND(isNumeric(?e) AS ?enum)  # "64102" is a label, 64102 a number
 }}"""
 
 
@@ -49,10 +50,12 @@ class Fact:
     among: str
     of: str
     target: float
-    value: str | None = None  # a Share's value, as a string ("true", "25-39")
+    value: str | float | None = (
+        None  # a Share's value: a float if the file writes a number, else its text
+    )
     log: bool = False
     tolerance: float = 0.0
-    where: tuple[tuple[str, str], ...] = ()
+    where: tuple[tuple[str, str | float], ...] = ()
     weight: str | None = (
         None  # a Link's: the property of the linked nodes it draws in proportion to
     )
@@ -69,14 +72,15 @@ class Fact:
         return x.log() if self.log else x
 
 
-def _eq(col: str, v: str) -> pl.Expr:
-    """*col* equals *v*, as numbers when *v* is one (a file writes 0.5 or 5e-1 alike)."""
-    x = pl.Series([v]).cast(pl.Float64, strict=False)[0]
-    return (
-        pl.col(col).cast(pl.String) == v
-        if x is None
-        else pl.col(col).cast(pl.Float64, strict=False) == x
-    )
+def _eq(col: str, v: str | float) -> pl.Expr:
+    """*col* equals *v*: as numbers when the file writes one (0.5 or 5e-1 alike), else as text."""
+    if isinstance(v, str):
+        return pl.col(col).cast(pl.String) == v
+    return pl.col(col).cast(pl.Float64, strict=False) == v
+
+
+def _typed(v: str | None, number: bool | None) -> str | float | None:
+    return float(v) if number else v
 
 
 def facts(model: Model, shape_graph: str) -> list[Fact]:
@@ -90,10 +94,14 @@ def facts(model: Model, shape_graph: str) -> list[Fact]:
             r["among"][0],
             r["of"][0],
             float(r["target"][0] or "nan"),
-            r["value"][0],
+            _typed(r["value"][0], r["vnum"][0]),
             bool(r["log"][0]),
             float(r["tolerance"][0] or 0.0),
-            tuple((c, v) for c, v in zip(r["on"], r["equals"]) if c is not None),
+            tuple(
+                (c, _typed(v, num))
+                for c, v, num in zip(r["on"], r["equals"], r["enum"])
+                if c is not None
+            ),
             r["weight"][0],
         )
         for (name,), r in rows.sort("fact", "on").group_by(
