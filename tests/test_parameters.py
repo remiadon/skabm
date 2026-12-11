@@ -3,7 +3,7 @@
 import numpy as np
 import polars as pl
 import pytest
-from maplib import Model
+from fastrdf import Model
 from worlds import POLEDNA
 
 from skabm import template

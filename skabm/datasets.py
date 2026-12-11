@@ -14,7 +14,7 @@ from urllib.parse import unquote
 
 import numpy as np
 import polars as pl
-from maplib import Model
+from fastrdf import Model
 from scipy import sparse
 from scipy.optimize import minimize
 

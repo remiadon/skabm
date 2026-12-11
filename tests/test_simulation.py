@@ -1,7 +1,7 @@
 """RDFSimulator: SPARQL update rules advance a small in-memory model.
 
 No Eurostat access — populations are tiny hand-written DataFrames mapped
-into a fresh maplib Model per fit (``worlds.world``: shipped templates,
+into a fresh fastrdf Model per fit (``worlds.world``: shipped templates,
 predicates = column names).  Rules are the default
 rule dicts; test-specific numbers come in through the params
 dict, laid over the ``poledna_params`` fixture.  Covered: iteration yielding
@@ -13,7 +13,7 @@ unreferenced-population warning, and sklearn get_params/clone compatibility.
 import polars as pl
 import pytest
 import sympy as sp
-from maplib import Model
+from fastrdf import Model
 from sklearn.base import clone
 from worlds import POLEDNA, world
 
@@ -138,14 +138,14 @@ def test_warm_start_continues_the_world(shocked):
     assert [r["t"][0] for r in rows] == [1, 2]
     assert gdp(rows[-1]) != gdp_after_cold  # advanced beyond the cold fit
 
-    with pytest.raises(TypeError, match="maplib Model"):
+    with pytest.raises(TypeError, match="fastrdf Model"):
         warm.fit({"Firm": FIRMS})  # populations are mapped by the caller, not here
 
 
 def test_fit_takes_a_model_someone_else_built(params):
     """The world is an argument, not something the simulator has to construct.
 
-    Anything reachable through maplib is therefore reachable here: a graph
+    Anything reachable through fastrdf is therefore reachable here: a graph
     assembled by other code, deserialized, or intervened on before the first
     tick.  It is advanced in place, so the caller keeps the handle.
     """
@@ -361,7 +361,7 @@ def test_get_params_and_clone(params):
 def test_inject_metadata_adds_triples():
     # _inject_metadata is the SPARQL-free provenance path; exercise it
     # directly so the insertion block is covered without a full cold fit.
-    from maplib import Model
+    from fastrdf import Model
 
     from skabm.simulation import _inject_metadata
 

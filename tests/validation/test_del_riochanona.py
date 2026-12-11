@@ -8,7 +8,7 @@ calibration layer here — the network is synthetic and the occupation frame is
 seeded by `labour_market.occupations`.
 
 The rules need `math:exp` (the urn-ball matching function and the S-curve are
-both transcendental), which maplib has built in.
+both transcendental), which fastrdf has built in.
 
 Covered: the two conservation identities that pin the transcription of eqs.
 13-17 (labour force constant, urn-ball hire count), convergence to a steady

@@ -1,6 +1,6 @@
 ---
 name: skabm-core
-description: Writing agent-based models with skabm, from a paper's model section to agent behaviours in skabm.behaviour (rules named by mechanism, with the introducing source's values) with the builders of their opening state, and the paper's RULES composed in its validation test — SymPy rule dicts over the shared OTTR templates, compiled to SPARQL (maplib) and JAX, with validation tests. Use when the user asks to implement, port, extend or check an ABM (a paper, a set of equations, one agent behaviour) in skabm, to write or fix a rule in skabm.behaviour, or to add an agent class or field. A user's Voilà app around the model is the skabm-simulation skill, which loads this one.
+description: Writing agent-based models with skabm, from a paper's model section to agent behaviours in skabm.behaviour (rules named by mechanism, with the introducing source's values) with the builders of their opening state, and the paper's RULES composed in its validation test — SymPy rule dicts over the shared OTTR templates, compiled to SPARQL (fastrdf) and JAX, with validation tests. Use when the user asks to implement, port, extend or check an ABM (a paper, a set of equations, one agent behaviour) in skabm, to write or fix a rule in skabm.behaviour, or to add an agent class or field. A user's Voilà app around the model is the skabm-simulation skill, which loads this one.
 ---
 
 # skabm-core: from a paper to behaviours and a model
@@ -72,7 +72,7 @@ reprice = {Firm.price: Firm.price * (1 + vat_rate)}  # a rule: fields of ONE cla
 - `total(e)`, `mean(e)`: over every agent of `e`'s class, 0 when there is none.
 - `sp.Max`, `sp.Min`, `sp.Piecewise((value, condition), ..., (value, True))` with
   conditions joined by `&`, `|`, `~` and equality as `sp.Eq` (Python's `==` is silently
-  False); `sp.exp`, `sp.log` and non-integer powers compile to maplib's `math:` functions.
+  False); `sp.exp`, `sp.log` and non-integer powers compile to fastrdf's `math:` functions.
 - `coalesce(a, b, ...)`: the first that exists, the one way to handle a missing link or
   an unset field.
 - `lag(e)`: `e` one step ago. `Normal("eps", 0, sigma)`, `Uniform("u", 0, 1)`: a fresh
@@ -85,7 +85,7 @@ reprice = {Firm.price: Firm.price * (1 + vat_rate)}  # a rule: fields of ONE cla
 - `total_by(Class.key, e)`, `running_sum(Class.order, e, Class.key)`,
   `pick(Other, where, order)`: shared keys, cumulative sums by rank, one-to-one matching.
 - `sum_where(Other, test, e)`: `e` summed over the `Other` agents meeting `test`, which
-  reads both, e.g. `intersects(Link.geometry, Area.geometry)` (GeoSPARQL, maplib EE).
+  reads both, e.g. `intersects(Link.geometry, Area.geometry)` (GeoSPARQL).
   These four are SPARQL only: `jax_tick` refuses them by name.
 
 ## Anatomy

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 
 import polars as pl
 import sympy as sp
-from maplib import Model
+from fastrdf import Model
 from scipy.spatial import cKDTree
 from sympy.stats import Uniform
 
@@ -32,8 +32,7 @@ from skabm.sparql import _PREFIXES, EX_NS
 # def:mode codes; bike and walk routes have no links, their time is their extra
 MODES = {"car": 0.0, "bus": 1.0, "bike": 2.0, "walk": 3.0}
 # routes' search: links as graph nodes between the junctions they start and end at
-_MAPLIB = "PREFIX maplib:<https://datatreehouse.github.io/maplib/vocab#>\n"
-_EDGES = "maplib:inversePredicate def:src ; maplib:predicate def:dst"
+_EDGES = "fastrdf:inversePredicate def:src ; fastrdf:predicate def:dst"
 
 Route, Option, Commuter = Agents("Route"), Agents("Option"), Agents("Commuter")
 Link, Area = Agents("Link"), Agents("Area")
@@ -157,7 +156,7 @@ def pedestrianize(areas: Sequence[str] = (), streets: Sequence[str] = ()) -> str
     """The SPARQL UPDATE that closes streets to cars, as a string for ``model_.update``.
 
     A closure is named either by ``Area`` — every link the polygon intersects
-    (GeoSPARQL, maplib EE) — or by street name, which is how a corridor is closed
+    (GeoSPARQL) — or by street name, which is how a corridor is closed
     without a polygon around it.  Buses, bikes and walkers are untouched: their
     routes never read ``def:car``.
     """
@@ -209,7 +208,7 @@ def routes(
     gets the same id and rank, and re-mapping it adds nothing.  ``via`` is the
     long ``(id, via)`` frame ``template.via`` maps.
 
-    Components and paths are maplib's (``maplib:component``, ``maplib:shortestPath``)
+    Components and paths are fastrdf's (``fastrdf:component``, ``fastrdf:shortestPath``)
     over the links themselves, ``junction <-src- link -dst-> junction``, so *cost* is
     paid on entering a link and parallel links compete.
     """
@@ -218,12 +217,11 @@ def routes(
         closed = world.query(
             _PREFIXES + "SELECT ?l WHERE { ?l a ex:Link ; def:car 0e0 }"
         )
-        avoid = f" ; maplib:avoid {', '.join(closed['l'])}" if closed.height else ""
+        avoid = f" ; fastrdf:avoid {', '.join(closed['l'])}" if closed.height else ""
     strong = world.query(
         _PREFIXES
-        + _MAPLIB
         + f"""SELECT DISTINCT ?n ?c WHERE {{
-    ?n maplib:component [ {_EDGES} ; maplib:strong true ; maplib:componentId ?c{avoid} ]
+    ?n fastrdf:component [ {_EDGES} ; fastrdf:strong true ; fastrdf:componentId ?c{avoid} ]
 }}"""
     ).select(id=_id("n"), c="c")
     # links are graph nodes too: dropped here; the nodes' order breaks a tie in the snap
@@ -248,12 +246,11 @@ def routes(
     )
     shortest = world.query(
         _PREFIXES
-        + _MAPLIB
         + f"""SELECT ?o ?d ?nodes WHERE {{
     VALUES (?o ?d) {{ {pairs} }}
-    ?o maplib:shortestPath ?p .
-    ?p {_EDGES} ; maplib:object ?d ; maplib:weight def:{cost} ;
-       maplib:minLength 0 ; maplib:pathNodes ?nodes{avoid} .
+    ?o fastrdf:shortestPath ?p .
+    ?p {_EDGES} ; fastrdf:object ?d ; fastrdf:weight def:{cost} ;
+       fastrdf:minLength 0 ; fastrdf:pathNodes ?nodes{avoid} .
 }}"""
     ).select(_id("o"), _id("d"), "nodes")
     path_of = {

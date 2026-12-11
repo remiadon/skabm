@@ -1,10 +1,10 @@
 """
 Agent templates: the shape a population has to have to be a graph.
 
-The point of this module is the templates, and the way to use one is maplib's
+The point of this module is the templates, and the way to use one is fastrdf's
 own ``Model.map``::
 
-    from maplib import Model
+    from fastrdf import Model
     from skabm.template import firm
 
     world = Model()
@@ -23,7 +23,7 @@ graph, which GeoSPARQL (``skabm.space``) reads.
 
 Required parameters are what the rules read but never write: nothing in the
 model can produce them.  Quantities
-are ``xsd:double``, which maplib fills from any float width; an integer column
+are ``xsd:double``, which fastrdf fills from any float width; an integer column
 is refused at map time rather than joining with nothing at run time.  Undeclared
 columns are refused too: drop them, or declare them with ``_agent``.
 """
@@ -31,7 +31,7 @@ columns are refused too: drop them, or declare them with ``_agent``.
 from __future__ import annotations
 
 import polars as pl
-from maplib import (
+from fastrdf import (
     IRI,
     FunctionCall,
     Literal,
@@ -96,6 +96,8 @@ def _rdf_type(dtype) -> RDFType | None:
     column's XSD datatype."""
     if isinstance(dtype, Link):
         return None
+    if dtype is WKT:
+        return RDFType.Literal(IRI(GEO_NS + "wktLiteral"))
     base = dtype.base_type() if hasattr(dtype, "base_type") else dtype
     return RDFType.Literal(_XSD.get(base, xsd.string))
 
@@ -139,8 +141,6 @@ def _agent(
         value = Variable(name)
         if isinstance(dtype, Link):
             value = _iri(name)
-        elif dtype is WKT:
-            value = FunctionCall("STRDT", [value, IRI(GEO_NS + "wktLiteral")])
         instances.append(Triple(_iri("id"), DEF.suf(name), value))
     return Template(EX.suf(klass), parameters, instances)
 

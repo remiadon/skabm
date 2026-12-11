@@ -12,7 +12,7 @@ import numpy as np
 import polars as pl
 import pytest
 import sympy as sp
-from maplib import Model
+from fastrdf import Model
 from sympy.stats import Exponential, Normal, Uniform
 from validation.test_del_riochanona import (
     NEVER,

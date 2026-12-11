@@ -1,5 +1,5 @@
 """
-Rules as SymPy: written once, compiled to SPARQL for maplib and to JAX for gradients.
+Rules as SymPy: written once, compiled to SPARQL for fastrdf and to JAX for gradients.
 
 A rule is a dict, ``{field: expression}``, over one agent class, applied to every agent
 of it at once.  Every read sees the state before the rule ran, which is the
@@ -16,8 +16,8 @@ The graph needs what arithmetic cannot say:
 * ``total(e)`` / ``mean(e)`` run over every agent of ``e``'s class;
 * ``total_by``, ``running_sum`` and ``pick`` sum over the agents sharing a key and up to
   a rank, and choose an agent; ``sum_where(Link, test, e)`` sums over the agents of a
-  class meeting a test that reads both, such as ``intersects(a, b)``, GeoSPARQL's
-  (maplib EE): SPARQL only, so far.
+  class meeting a test that reads both, such as ``intersects(a, b)``, GeoSPARQL's:
+  SPARQL only, so far.
 
 ``coalesce(a, b, ...)`` is the first of its arguments that exists: inside it a link
 may be missing and a field unset.  ``node(subject, field)`` is a field of one named
@@ -25,7 +25,7 @@ node: a rule whose keys are such fields updates that node alone (``learning.sac`
 ``lag(e)`` is ``e`` as the rule saw it one run ago, and ``sympy.stats`` ``Normal`` /
 ``Uniform`` draw once per agent.
 
-The SPARQL printer brackets every operation (maplib groups ``a - b + c`` from the
+The SPARQL printer brackets every operation (maplib grouped ``a - b + c`` from the
 right), writes every number as a double, defaults every sum with ``COALESCE``
 (``IF(BOUND)`` turns into a struct column on an empty result), and binds each draw,
 ``RAND()`` or Box–Muller over two, once (inline, it re-draws on every row of a join).
@@ -140,7 +140,7 @@ class sum_where(_Scoped):
 
 class intersects(BooleanFunction):
     """``intersects(Link.geometry, Area.geometry)``: the two WKT geometries share a
-    point, GeoSPARQL's ``geof:sfIntersects`` (maplib EE)."""
+    point, GeoSPARQL's ``geof:sfIntersects``."""
 
     nargs = 2
 

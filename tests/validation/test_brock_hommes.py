@@ -7,7 +7,7 @@ that the price follows the closes when the traders have no impact.
 
 import numpy as np
 import polars as pl
-from maplib import Model
+from fastrdf import Model
 
 from skabm import template
 from skabm.behaviour import trader

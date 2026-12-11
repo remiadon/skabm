@@ -1,7 +1,7 @@
 """
-RDFSimulator: advance a maplib knowledge-graph ABM, one step of its rules per tick.
+RDFSimulator: advance a fastrdf knowledge-graph ABM, one step of its rules per tick.
 
-``fit`` takes one argument, the world: a maplib ``Model``, simulated as given and
+``fit`` takes one argument, the world: a fastrdf ``Model``, simulated as given and
 advanced in place.  How the agents got into it — ``skabm.template`` and
 ``Model.map``, a deserialized file, another system — is not the simulator's business.
 
@@ -38,7 +38,7 @@ from collections.abc import Callable, Iterator, Sequence
 
 import polars as pl
 import sympy as sp
-from maplib import Model
+from fastrdf import Model
 from sklearn.base import BaseEstimator
 
 from skabm.behaviour import citations, defaults
@@ -112,7 +112,7 @@ def _rules(learned) -> tuple:
 
 
 class RDFSimulator(BaseEstimator):
-    """Advance a maplib knowledge-graph ABM with SPARQL update rules.
+    """Advance a fastrdf knowledge-graph ABM with SPARQL update rules.
 
     Parameters
     ----------
@@ -142,10 +142,10 @@ class RDFSimulator(BaseEstimator):
 
     Attributes
     ----------
-    model_ : maplib.Model
+    model_ : fastrdf.Model
         The world state: empty after ``__init__``, populated and evolved by
         ``fit`` / ``fit_iter``.
-    meta_ : maplib.Model
+    meta_ : fastrdf.Model
         Behaviour provenance.  Never holds agents — see "Two models" above.
     """
 
@@ -174,7 +174,7 @@ class RDFSimulator(BaseEstimator):
         """Adopt the world and inject provenance.
 
         Runs only on a cold ``fit``/``fit_iter`` (warm_start=False); the tick
-        loop in ``fit_iter`` is shared by both paths.  *world* is a maplib
+        loop in ``fit_iter`` is shared by both paths.  *world* is a fastrdf
         ``Model``, used as given and advanced in place; ``None`` is an empty one.
 
         The learners then run on the opening state, so the first tick already has a
@@ -201,13 +201,13 @@ class RDFSimulator(BaseEstimator):
         """Take the world, then yield every agent's state after each of
         the ``n_periods`` ticks, with a ``t`` column: a run is ``pl.concat(...)``.
 
-        *X* is a maplib ``Model`` — advanced in place, so whatever it already
+        *X* is a fastrdf ``Model`` — advanced in place, so whatever it already
         holds is the opening state.  ``None`` continues ``model_`` under
         ``warm_start``, and is an empty world otherwise.
         """
         if X is not None and not isinstance(X, Model):
             raise TypeError(
-                f"X is a maplib Model, not {type(X).__name__}: map populations into "
+                f"X is a fastrdf Model, not {type(X).__name__}: map populations into "
                 "one with skabm.template and Model.map, then pass the model."
             )
         merged = {**defaults(), **(self.params or {})}

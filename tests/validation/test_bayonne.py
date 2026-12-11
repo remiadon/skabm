@@ -11,7 +11,7 @@ the centre emptied of cars, and a mode shift that is partial because the bypass 
 
 import polars as pl
 import pytest
-from maplib import IndexingOptions, Model
+from fastrdf import IndexingOptions, Model
 
 from skabm import template
 from skabm.behaviour import commuter

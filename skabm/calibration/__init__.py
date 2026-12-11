@@ -33,7 +33,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 import polars as pl
-from maplib import Model
+from fastrdf import Model
 
 __all__ = ["noise_floor", "simulator_model"]
 
@@ -50,7 +50,7 @@ def simulator_model(
 
     Parameters
     ----------
-    world : Callable[[], maplib.Model]
+    world : Callable[[], fastrdf.Model]
         Builds the opening graph, called once per candidate: a fit advances
         its model in place, so every ``θ`` needs a fresh one.  Map populations
         already calibrated and **frozen** — every candidate is evaluated against
@@ -91,7 +91,7 @@ def simulator_model(
         ``n_periods`` and ``warm_start`` are owned by the returned callable and
         rejected here: black-it supplies the first per call, and a warm start
         would leak one candidate's state into the next.  Its ``seed`` seeds
-        nothing: maplib's ``RAND()`` takes none.
+        nothing: fastrdf's ``RAND()`` takes none.
 
     Returns
     -------
@@ -105,7 +105,7 @@ def simulator_model(
     Examples
     --------
     >>> model = simulator_model(          # doctest: +SKIP
-    ...     world,                         # () -> maplib.Model
+    ...     world,                         # () -> fastrdf.Model
     ...     free=("dividend_ratio", "rho"),
     ...     summarise=lambda s: [s["wealth"].drop_nulls().sum()],
     ...     params={"vat_rate": 0.15},

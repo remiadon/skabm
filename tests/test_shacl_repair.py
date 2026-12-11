@@ -3,7 +3,7 @@
 from graphlib import CycleError
 
 import pytest
-from maplib import Model
+from fastrdf import Model
 
 from skabm.shacl_repair import SHAPES, Fact, apply, facts, repair
 

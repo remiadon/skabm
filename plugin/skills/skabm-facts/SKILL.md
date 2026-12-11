@@ -79,7 +79,7 @@ answer into the file), your final message is the Turtle itself: no code fence, n
 
 ```turtle
 @prefix fact: <http://example.net/skabm/fact#> .
-@prefix def:  <urn:maplib_default:> .
+@prefix def:  <urn:fastrdf_default:> .
 @prefix ex:   <http://example.net/skabm#> .
 @prefix dct:  <http://purl.org/dc/terms/> .
 

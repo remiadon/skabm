@@ -10,14 +10,14 @@ import sys
 import numpy as np
 import polars as pl
 import pytest
-from maplib import Model
+from fastrdf import Model
 
 from skabm import datasets
 from skabm.datasets import generate, make_graph, read_facts, report
 from skabm.shacl_repair import SHAPES
 
 PREFIXES = """@prefix fact: <http://example.net/skabm/fact#> .
-@prefix def: <urn:maplib_default:> .
+@prefix def: <urn:fastrdf_default:> .
 @prefix ex: <http://example.net/skabm#> .
 """
 
@@ -200,5 +200,5 @@ fact:psi a fact:Share ; fact:among ex:Household ; fact:of def:psi ; fact:value 0
         {"Household": 8, "Firm": 2},
     )
     assert world.validate(shape_graph="urn:shapes").conforms
-    work = "PREFIX ex: <http://example.net/skabm#> PREFIX def: <urn:maplib_default:> SELECT ?f WHERE { ?h def:employer ?f . ?f a ex:Firm }"
+    work = "PREFIX ex: <http://example.net/skabm#> PREFIX def: <urn:fastrdf_default:> SELECT ?f WHERE { ?h def:employer ?f . ?f a ex:Firm }"
     assert world.query(work).height == 4  # a link is an edge between two agents

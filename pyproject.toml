@@ -7,9 +7,9 @@ name = 'skabm'
 dynamic = ["version"]  # from the git tag (setuptools-scm): tag v0.3.0, get 0.3.0
 description = "Agent-based models as SymPy rules, run on a knowledge graph or in JAX"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
-    "maplib>=0.23.1",
+    "fastrdf>=0.34.0",
     "numpy>=2.4.6",
     "polars>=1.42.1",
     "pyarrow>=20.0.0",

@@ -2,7 +2,7 @@
 ``template.links("neighbor")`` on a lattice, and, among points, the SPARQL UPDATE that
 writes the same links from each cell's ``geometry``.
 
-``geo_neighbors`` is GeoSPARQL, which needs maplib EE; a world built as
+``geo_neighbors`` is GeoSPARQL; a world built as
 ``Model(indexing_options=IndexingOptions(geo=True))`` runs it 6-30x faster.  Which
 areas a link touches is not stored at all: a rule reads it, ``dsl.intersects``.
 """

@@ -1,6 +1,6 @@
 ---
 name: skabm-simulation
-description: Taking a user's request ("simulate the COVID trade-off in New York", "an app for this paper") to a working skabm simulation with a simple Voilà app — pick and scope the source paper, build its model with skabm-core, load the paper's own data, calibrate the population to the facts the user states and the free parameters to the aggregates they want reached, run it on the JAX or SPARQL engine, and show it in a Voilà notebook the user serves themselves. Use when the user asks for a new simulation, use case or app built on skabm. Loads skabm-core for the model; polars for data; maplib only for the SPARQL engine; dataviz before drawing charts.
+description: Taking a user's request ("simulate the COVID trade-off in New York", "an app for this paper") to a working skabm simulation with a simple Voilà app — pick and scope the source paper, build its model with skabm-core, load the paper's own data, calibrate the population to the facts the user states and the free parameters to the aggregates they want reached, run it on the JAX or SPARQL engine, and show it in a Voilà notebook the user serves themselves. Use when the user asks for a new simulation, use case or app built on skabm. Loads skabm-core for the model; polars for data; fastrdf only for the SPARQL engine; dataviz before drawing charts.
 ---
 
 # skabm-simulation: from a request to a Voilà app
@@ -39,7 +39,7 @@ the paper. There is no hosting budget to fit: size the run to what the question 
 4. **Pick the engine.**
    - JAX, `jax.jit(dsl.jax_tick(RULES))` stepped from `dsl.arrays(frames, RULES)`: for
      large populations, or when gradients matter.
-   - SPARQL, `RDFSimulator` (maplib skill): when the rules need `total_by`,
+   - SPARQL, `RDFSimulator` (the `fastrdf:using-fastrdf` skill): when the rules need `total_by`,
      `running_sum`, `pick` or `sum_where`, or the user wants to query or edit the world as a graph.
 5. **Calibrate** the parameters still free (step 2) to the aggregates the user wants
    reached, on the frozen population: identify, then search

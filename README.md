@@ -7,7 +7,7 @@
 Say what an agent does, in a paper's equations or your own, and it becomes a rule. Run
 the rules over a population drawn from published facts, and get back every agent after
 every tick, as polars: any macro quantity is one expression. Agents are nodes of an RDF
-graph ([maplib](https://github.com/DataTreehouse/maplib)), relations are its edges,
+graph ([fastrdf](https://datatreehouse.github.io/fastrdf/)), relations are its edges,
 populations are [polars](https://pola.rs) DataFrames, and the API is scikit-learn's.
 Behaviour comes from published models, each cited to its tables: Poledna et al. (2023)'s
 Austrian economy calibrated 1:1 from Eurostat, CANVAS (Hommes et al. 2025), del
@@ -33,7 +33,7 @@ sliders act on, in LaTeX. A first launch builds for a few minutes.
 | Model | Live page | Reference | Engine | Main plot |
 |---|---|---|---|---|
 | Schelling segregation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fschelling.ipynb) | Schelling (1971) | RDF, SPARQL | 2-D grid |
-| Bayonne with a car-free old town | local only: GeoSPARQL needs maplib EE | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map |
+| Bayonne with a car-free old town | local only | day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point mode choice (Koppelman 1983), BPR delays (1964), on census 2022 flows and OpenStreetMap roads | RDF, SPARQL | geographical map |
 | Occupational mobility and automation | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Flabour_automation.ipynb) | del Rio-Chanona et al. (2021), J. R. Soc. Interface 18:20200898, on the paper's US data | JAX | time series, with a per-occupation scatter or the Beveridge curve |
 | Spatial evolutionary markets | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fmarkets.ipynb) | Brock & Hommes (1998), on a lattice ([implementation](https://github.com/zakhac/Spatial-Evolutionary-Markets)), on the S&P 500 | RDF, SPARQL | 2-D grid, with price and strategy-share curves |
 | COVID-19 in New York | [launch](https://mybinder.org/v2/gh/remiadon/skabm/main?urlpath=voila%2Frender%2Fnotebooks%2Fpangallo.ipynb) | Pangallo et al. (2024), Nat. Hum. Behav. 8:264-275, in a lighter form, on the paper's NY metro area and the authors' replication data | JAX | geographical map, with deaths, employment and output |
@@ -45,13 +45,7 @@ uv run --extra voila voila notebooks
 ```
 
 GeoSPARQL (`dsl.intersects` in a rule, `skabm.space.geo_neighbors`, `commuter.pedestrianize`)
-runs on a world built as `Model(indexing_options=IndexingOptions(geo=True))` and is part
-of maplib Enterprise Edition, which PyPI does not ship: with your EE wheel in the repository root,
-install it over PyPI's build once after `uv sync` (`uv run` keeps it).
-
-```bash
-uv pip install --no-deps --reinstall --no-index --find-links . "maplib==0.23.1"
-```
+runs fastest on a world built as `Model(indexing_options=IndexingOptions(geo=True))`.
 
 ## What skabm gives researchers
 
@@ -72,7 +66,7 @@ neighbours like them moves to an empty cell.
 
 ```python
 import polars as pl
-from maplib import Model
+from fastrdf import Model
 
 from skabm import template
 from skabm.behaviour import person
@@ -202,4 +196,4 @@ engine carries an economic ABM. Its walls, in short:
   Calibration estimators in survey sampling. *JASA* 87(418) · Fagiolo, Guerini, Lamperti,
   Moneta & Roventini (2019). Validation of ABMs. In *Computer Simulation Validation*.
 - [black-it](https://github.com/bancaditalia/black-it) (ABM parameter calibration) ·
-  [maplib](https://github.com/DataTreehouse/maplib) (knowledge graphs, OTTR, SPARQL) · [AMBER](https://github.com/a11to1n3/AMBER) (polars-based ABM).
+  [fastrdf](https://datatreehouse.github.io/fastrdf/) (knowledge graphs, OTTR, SPARQL) · [AMBER](https://github.com/a11to1n3/AMBER) (polars-based ABM).

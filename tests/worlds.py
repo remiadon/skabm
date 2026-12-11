@@ -1,6 +1,6 @@
 """The graph a test simulates, built the way a user would: a template and ``Model.map``."""
 
-from maplib import Model
+from fastrdf import Model
 
 from skabm.behaviour import firm, household, macro
 from skabm.template import LINK, TEMPLATES, _agent

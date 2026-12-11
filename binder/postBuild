@@ -4,8 +4,8 @@
 # census data) is in the image and a session doesn't refetch it.  The image is one for
 # every page, so a page whose setup fails (a data server down) is reported and left to
 # fetch when a session opens, rather than failing the others' build; BINDER_STRICT=1
-# (binder/check) fails instead.  A page on skabm.space's GeoSPARQL helpers needs maplib
-# EE, which PyPI does not ship, so it is removed from the image: local only.
+# (binder/check) fails instead.  A page on skabm.space's GeoSPARQL helpers or on
+# validate is removed from the image, local only: none has been measured on Binder yet.
 set -euo pipefail
 pip install --no-cache-dir "${REPO_DIR}[voila]"
 cd "${REPO_DIR}/notebooks"

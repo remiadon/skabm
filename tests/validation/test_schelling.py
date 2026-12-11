@@ -14,7 +14,7 @@ segregation result, and the swap to points in continuous space.
 
 import polars as pl
 import polars_random as pr
-from maplib import Model
+from fastrdf import Model
 from worlds import world
 
 from skabm import template

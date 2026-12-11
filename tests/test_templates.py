@@ -9,7 +9,7 @@ import re
 
 import polars as pl
 import pytest
-from maplib import Model
+from fastrdf import Model
 
 import skabm.behaviour
 from skabm import template
@@ -34,7 +34,7 @@ def predicates(model) -> set:
     }
 
 
-def test_the_manual_path_is_maplib_and_it_names_the_missing_column():
+def test_the_manual_path_is_fastrdf_and_it_names_the_missing_column():
     """The workflow the templates exist for: check a frame before simulating."""
     model = Model()
     model.map(template.firm, FIRMS)
@@ -53,13 +53,13 @@ def test_any_float_width_joins_and_an_integer_is_refused_by_name():
     """The silent failure the types exist for: a term that cannot join.
 
     ``xsd:double`` takes every float width, so no cast is owed for those; an
-    ``xsd:long`` would never equal the doubles the rules write, so maplib
+    ``xsd:long`` would never equal the doubles the rules write, so fastrdf
     refuses it at map time, naming the column.
     """
     model = Model()
     model.map(template.firm, FIRMS.with_columns(pl.col("size").cast(pl.Float32)))
     joined = model.query(
-        f"PREFIX def:<urn:maplib_default:> PREFIX ex:<{EX_NS}> "
+        f"PREFIX def:<urn:fastrdf_default:> PREFIX ex:<{EX_NS}> "
         "SELECT ?f WHERE { ?f a ex:Firm ; def:size ?s . FILTER(?s = 3e0) }"
     )
     assert joined.height == 1
@@ -77,7 +77,7 @@ def test_the_template_mints_ids_and_links_from_plain_values():
     )
     model.map(template.links("neighbor"), links)
     edge = model.query(
-        "PREFIX def:<urn:maplib_default:> SELECT ?f ?n WHERE { ?f def:neighbor ?n }"
+        "PREFIX def:<urn:fastrdf_default:> SELECT ?f ?n WHERE { ?f def:neighbor ?n }"
     )
     assert edge.row(0) == (f"<{EX_NS}7>", f"<{EX_NS}a>")
 
@@ -91,7 +91,7 @@ def test_a_declared_link_needs_no_mapping_order():
     model.map(template.household, households)
     model.map(template.firm, FIRMS)
     edge = model.query(
-        f"PREFIX def:<urn:maplib_default:> PREFIX ex:<{EX_NS}> "
+        f"PREFIX def:<urn:fastrdf_default:> PREFIX ex:<{EX_NS}> "
         "SELECT ?f WHERE { ?h def:employer ?f . ?f a ex:Firm }"
     )
     assert edge.height == 1  # the null employer stayed null, not an IRI
@@ -108,7 +108,7 @@ def test_an_undeclared_link_is_named_not_guessed():
         auditors,
     )
     edge = model.query(
-        f"PREFIX def:<urn:maplib_default:> PREFIX ex:<{EX_NS}> "
+        f"PREFIX def:<urn:fastrdf_default:> PREFIX ex:<{EX_NS}> "
         "SELECT ?f WHERE { ?a a ex:Auditor ; def:audits ?f . ?f a ex:Firm }"
     )
     assert edge.height == 1
