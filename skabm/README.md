@@ -1,7 +1,8 @@
 # skabm, the engine
 
 How a simulation works under the hood: the world, the rules, what gets measured, and
-where the walls are. The behaviours have their own page ([behaviour](behaviour/README.md)), and so do populations and parameter search ([calibration](calibration/README.md)).
+where the walls are. The behaviours have their own page ([behaviour](behaviour/README.md)), and so does the
+parameter search ([calibration](calibration/README.md)).
 
 | Module | Role |
 |---|---|
@@ -9,6 +10,9 @@ where the walls are. The behaviours have their own page ([behaviour](behaviour/R
 | `dsl` | Rules as SymPy dicts: `Agents`, the graph operators, and the SPARQL and JAX compilers |
 | `sparql` | Namespaces and the UDF registrars: random draws, `exp`/`log` (a rule compiles to SPARQL through `dsl.sparql`) |
 | `simulation` | `RDFSimulator`: `fit`/`fit_iter` over rule dicts compiled to SPARQL |
+| `datasets` | `make_graph(facts, n_agents)`: a population drawn from published facts, as a world |
+| `shacl_repair` | The facts vocabulary, the SHACL shapes that check it, and the fewest moves that make a graph meet it |
+| `calibration` | `simulator_model` and `noise_floor`: the behavioural parameters fitted to macro series with black-it |
 
 ## Design, in scikit-learn vocabulary
 
@@ -95,7 +99,7 @@ rule engine carries an economic ABM, so the walls are documented on purpose.
 | **The past is state, not a series** | a rule sees one time slice, so a behaviour that depends on history keeps what it needs as state: `dsl.lag` for a value one step ago, running sums for a statistic of the whole sample (SAC's mean and autocorrelation decompose exactly). A statistic over the unbounded past that does not decompose has no home |
 | **Right-associative arithmetic** | in maplib's SPARQL, operators of equal precedence associate right, against the grammar: `?a - ?b + ?c` evaluates as `?a - (?b + ?c)`, silently. The `skabm.dsl` printer brackets every operation, so this only bites hand-written SPARQL |
 | **Synchronous, staged activation** | and no scheduler, on purpose. A SPARQL UPDATE evaluates its WHERE against the pre-update graph, so all agents update simultaneously and rules fire in list order: exactly Mesa's `StagedActivation`, with `RandomActivation` structurally unreachable. Activation regime is a modelling assumption (Huberman & Glance 1993), and it only becomes an implementable choice with a numerical backend |
-| **Reproducibility** | a *simulation* is reproducible in distribution, not draw by draw: maplib's `RAND()` takes no seed. *Calibration* is subtler: `polars_random.set_random_seed` reaches only the `size=N` Series form, not the expression form `make_dataset` uses, so a population is reproducible only when each sampler gets an explicit `seed=` |
+| **Reproducibility** | a *simulation* is reproducible in distribution, not draw by draw: maplib's `RAND()` takes no seed. A population is, from `make_graph`'s `seed=` |
 
 ## Development
 

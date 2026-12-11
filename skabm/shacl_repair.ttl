@@ -1,0 +1,106 @@
+# The vocabulary of skabm.shacl_repair, the shapes that check it, and its rule.
+#
+# A fact is a mean (fact:Mean, of the log with fact:log true) or a share (fact:Share, of
+# nodes whose fact:of is fact:value) of one property, fact:of, over the nodes of class
+# fact:among meeting every fact:where [ fact:on <property> ; fact:equals <value> ], with
+# a fact:target, a fact:tolerance in the statistic's units, and a dct:source:
+#
+#   fact:owners_france a fact:Share ;
+#       fact:among ex:Household ; fact:of def:owner ; fact:value "true" ;
+#       fact:target 0.58 ; fact:tolerance 0.01 ; dct:source <https://www.insee.fr/...> .
+#
+# A collection is many facts from one table: a named node states what they share, and
+# each fact:at member states what varies, its fact:target and its fact:equals (the value
+# of the collection's fact:by property it is about) or its fact:value, or both:
+#
+#   fact:owners_by_cell a fact:Share ;
+#       fact:among ex:Household ; fact:of def:owner ; fact:value "true" ;
+#       fact:by def:home ; fact:tolerance 0.0 ; dct:source <https://www.insee.fr/...> ;
+#       fact:at [ fact:equals "cell_3_45" ; fact:target 0.61 ] ,
+#               [ fact:equals "cell_3_46" ; fact:target 0.57 ] .
+#
+# A property whose values no fact names, a mean's, declares its range for generators:
+#
+#   def:size fact:min 1 ; fact:max 100000 .        # integers, as both bounds are
+#
+# A link, a property naming nodes of another class (a household's def:employer, a
+# firm), is a fact:Link, drawn by generators and never repaired: each node meeting its
+# conditions names one node of that class, in proportion to their fact:weight property
+# (uniformly without one), and the others name none:
+#
+#   fact:employment a fact:Link ;
+#       fact:among ex:Household ; fact:of def:employer ; fact:weight def:size ;
+#       fact:where [ fact:on def:status ; fact:equals "active" ] .
+#
+# CollectionShape's rule expands each member into the plain fact fact:owners_by_cell.cell_3_45,
+# FactShape checks every fact against the nodes (a result's focus node is a fact the
+# graph misses, ?value what the graph has) and RangeShape every range.
+#
+#   world.reads(facts_ttl)
+#   world.reads(SHAPES, graph="urn:shapes")
+#   world.validate(shape_graph="urn:shapes")          # which facts fail
+#   apply(world, repair(world, "urn:shapes"))          # the least change that makes them hold
+
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix fact: <http://example.net/skabm/fact#> .
+
+fact:CollectionShape a sh:NodeShape ;
+    sh:targetSubjectsOf fact:at ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:construct """
+PREFIX fact: <http://example.net/skabm/fact#>
+CONSTRUCT { ?f ?p ?o . ?f fact:where ?w . ?w fact:on ?by }
+WHERE {
+  $this fact:at ?m .
+  OPTIONAL { $this fact:by ?by . ?m fact:equals ?e . BIND(?m AS ?w) }  # no fact:by, no condition
+  OPTIONAL { ?m fact:value ?mv }
+  BIND(IRI(CONCAT(STR($this), COALESCE(CONCAT(".", ENCODE_FOR_URI(STR(?e))), ""),
+                  COALESCE(CONCAT(".", ENCODE_FOR_URI(STR(?mv))), ""))) AS ?f)
+  { $this ?p ?o . FILTER(?p NOT IN (fact:at, fact:by)) }  # what the members share
+  UNION
+  { ?m ?p ?o . FILTER(?p NOT IN (fact:equals, fact:on)) }  # what varies
+}
+""" ;
+    ] .
+
+fact:FactShape a sh:NodeShape ;
+    sh:targetClass fact:Mean, fact:Share ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "the population misses this published figure" ;
+        sh:select """
+PREFIX fact: <http://example.net/skabm/fact#>
+PREFIX math: <http://www.w3.org/2005/xpath-functions/math#>
+SELECT $this (AVG(?y) AS ?value) (COUNT(?a) AS ?n) WHERE {
+  $this fact:among ?class ; fact:of ?p ; fact:target ?t .
+  OPTIONAL { $this fact:tolerance ?tol }
+  OPTIONAL { $this fact:log ?log }
+  OPTIONAL { $this fact:value ?want }
+  {  # the agents meeting every condition
+    { SELECT $this ?a (COUNT(?w) AS ?hit) WHERE { $this fact:where ?w . ?w fact:on ?q ; fact:equals ?e . ?a ?q ?e }
+      GROUP BY $this ?a }
+    { SELECT $this (COUNT(?w2) AS ?need) WHERE { $this fact:where ?w2 } GROUP BY $this }
+    FILTER(?hit = ?need)
+  } UNION {  # or all agents of the class
+    $this fact:among ?all . FILTER NOT EXISTS { $this fact:where ?any } ?a a ?all .
+  }
+  ?a a ?class ; ?p ?v .
+  BIND(IF(BOUND(?want), IF(IF(isNumeric(?want), ?v = ?want, STR(?v) = STR(?want)), 1.0, 0.0),
+          IF(COALESCE(?log, false), math:log(?v), ?v)) AS ?y)
+}
+GROUP BY $this ?t ?tol
+HAVING (ABS(AVG(?y) - ?t) > COALESCE(?tol, 0.0) + 1e-9)
+""" ;
+    ] .
+
+fact:RangeShape a sh:NodeShape ;
+    sh:targetSubjectsOf fact:min ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "an agent's value is outside its column's range" ;
+        sh:select """
+PREFIX fact: <http://example.net/skabm/fact#>
+SELECT $this ?value WHERE { $this fact:min ?lo ; fact:max ?hi . ?a $this ?value . FILTER(?value < ?lo || ?value > ?hi) }
+""" ;
+    ] .

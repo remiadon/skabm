@@ -82,9 +82,8 @@ repos:
       # minute. Needs the data caches warm: a cold notebooks/data goes to Zenodo.
       #
       # notebooks/poledna.ipynb is excluded deliberately: at 3m24 it is four fifths of
-      # the total, and it is the one notebook that reaches the network on a cold
-      # cache (Eurostat, for poledna_io_at_2010.parquet). Run it in CI, or by
-      # hand: `pytest --nbmake notebooks/poledna.ipynb`.
+      # the total, and it reads research/facts_calibration/facts/poledna.ttl, a DVC
+      # output git does not hold. Run it by hand: `pytest --nbmake notebooks/poledna.ipynb`.
       - id: notebooks
         name: run notebooks (pre-push, excludes poledna)
         entry: >-

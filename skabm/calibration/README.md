@@ -1,29 +1,7 @@
 # skabm.calibration
 
-Two senses of "calibration", kept apart:
-
-| | fits | against | module |
-|---|---|---|---|
-| **Population** | agent *rows* | accounting identities and known margins (Poledna §4; Deville & Särndal 1992) | `population` |
-| **Parameters** | *behavioural parameters* θ | macro series (Fagiolo et al. 2019) | `parameters` |
-
-The population is calibrated once, outside the search loop, and held frozen while θ moves.
-The two compose the scikit-learn way: a population is a transformer on `X`, and a
-parameter search is a search over `get_params()`.
-
-## Populations
-
-`make_dataset` draws columns from marginal samplers (`weighted_enum`, any polars-random
-expression). A marginal sampler cannot impose joint structure: in the root README's
-quickstart, `size` and `industry` are drawn independently, but Eurostat reports persons
-per enterprise per industry. `GeneticConstraintCalibration` (and a Metropolis–Hastings
-variant) permutes rows until per-industry mean size matches. Permutation leaves each
-column's multiset untouched, so both marginals survive exactly, which is also why only
-*relative* sizes can be imposed.
-
-Calibrators follow the scikit-learn estimator API: `fit(frame)`, then `samplers_`.
-
-## Parameters
+The behavioural parameters θ fitted to macro series (Fagiolo et al. 2019). The population is
+drawn once by `skabm.datasets`, outside the search loop, and held frozen while θ moves.
 
 skabm does not implement the search:
 [black-it](https://github.com/bancaditalia/black-it) does it well, and

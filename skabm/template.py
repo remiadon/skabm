@@ -217,9 +217,15 @@ sector_input = _agent(
 household = _agent(
     "Household",
     "psi income wealth flees_amount",
-    {"employer": Link("Firm"), "owns": Link("Firm"), "holds_at": Link("Bank")},
+    {
+        "status": pl.String,
+        "employer": Link("Firm"),
+        "owns": Link("Firm"),
+        "holds_at": Link("Bank"),
+    },
     required=("psi",),
     doc={
+        "status": "active (in the labour force), inactive, or investor (owns a firm), Poledna et al. (2023) §3.2",
         "psi": "propensity to consume out of expected income",
         "income": "income this quarter: a wage, dividends, or unemployment benefit",
         "wealth": "deposits; saving adds to it, consumption draws on it",

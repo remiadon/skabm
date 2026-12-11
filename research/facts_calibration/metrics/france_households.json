@@ -1,0 +1,9 @@
+{
+  "Household=1000000": {
+    "seconds": 5.51,
+    "facts": 3631,
+    "facts_missed": 3628,
+    "shares_agents_off": 1188.3,
+    "shares_rounding_floor": 891.9
+  }
+}

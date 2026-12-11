@@ -1,0 +1,18 @@
+{
+  "Firm=120,Household=2222,Government=30,ForeignFirm=60,CentralBank=1": {
+    "seconds": 0.66,
+    "facts": 378,
+    "facts_missed": 156,
+    "shares_agents_off": 38.4,
+    "shares_rounding_floor": 32.7,
+    "means_worst_relative_error": 0.3402
+  },
+  "Firm=12000,Household=222200,Government=3000,ForeignFirm=6000,CentralBank=1": {
+    "seconds": 1.76,
+    "facts": 378,
+    "facts_missed": 166,
+    "shares_agents_off": 39.8,
+    "shares_rounding_floor": 31.8,
+    "means_worst_relative_error": 0.1046
+  }
+}

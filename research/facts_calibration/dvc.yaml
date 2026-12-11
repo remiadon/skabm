@@ -1,0 +1,50 @@
+# Populations generated from facts written by Claude.  A `*_facts` stage runs the
+# skabm-facts skill headless on its prompt (prompts/, the description people agree on);
+# its printout becomes facts/, a DVC output kept out of git (rerun the stage, or `dvc pull`
+# from a remote, to get it).  A generation stage draws populations from them,
+# `python -m skabm.datasets Class=n,... < facts.ttl`, one per argument, and prints
+# their time and error into metrics/.  `uv run dvc repro` reruns what changed (a facts stage
+# calls `claude`, so it costs tokens: `--single-item <stage>` reruns one alone);
+# `uv run dvc metrics diff main` compares with main.
+stages:
+  poledna_facts:
+    wdir: ../..
+    cmd: claude -p "$(cat research/facts_calibration/prompts/poledna.md)" --allowedTools Skill Read "Bash(uv run *)" WebSearch WebFetch > research/facts_calibration/facts/poledna.ttl
+    deps:
+      - research/facts_calibration/prompts/poledna.md
+      - plugin/skills/skabm-facts/SKILL.md
+      - skabm/shacl_repair.ttl
+    outs:
+      - research/facts_calibration/facts/poledna.ttl
+  poledna:
+    cmd: >-
+      uv run python -m skabm.datasets
+      Firm=120,Household=2222,Government=30,ForeignFirm=60,CentralBank=1
+      Firm=12000,Household=222200,Government=3000,ForeignFirm=6000,CentralBank=1
+      < facts/poledna.ttl > metrics/poledna.json
+    deps:
+      - facts/poledna.ttl
+      - ../../skabm/datasets.py
+      - ../../skabm/shacl_repair.py
+    metrics:
+      - metrics/poledna.json:
+          cache: false
+  france_facts:
+    wdir: ../..
+    cmd: claude -p "$(cat research/facts_calibration/prompts/france_households.md)" --allowedTools Skill Read "Bash(uv run *)" WebSearch WebFetch > research/facts_calibration/facts/france_households.ttl
+    deps:
+      - research/facts_calibration/prompts/france_households.md
+      - plugin/skills/skabm-facts/SKILL.md
+      - skabm/shacl_repair.ttl
+      - notebooks/data/insee/carreaux_200m_met.csv
+    outs:
+      - research/facts_calibration/facts/france_households.ttl
+  france_households:
+    cmd: uv run python -m skabm.datasets Household=1000000 < facts/france_households.ttl > metrics/france_households.json
+    deps:
+      - facts/france_households.ttl
+      - ../../skabm/datasets.py
+      - ../../skabm/shacl_repair.py
+    metrics:
+      - metrics/france_households.json:
+          cache: false

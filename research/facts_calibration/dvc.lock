@@ -1,0 +1,143 @@
+schema: '2.0'
+stages:
+  poledna:
+    cmd: uv run python -m skabm.datasets 
+      Firm=120,Household=2222,Government=30,ForeignFirm=60,CentralBank=1 
+      Firm=12000,Household=222200,Government=3000,ForeignFirm=6000,CentralBank=1
+      < facts/poledna.ttl > metrics/poledna.json
+    deps:
+    - path: ../../skabm/datasets.py
+      hash: md5
+      md5: a133c455e29bbcdd16f9e4f5907ff4cc
+      size: 13593
+    - path: ../../skabm/shacl_repair.py
+      hash: md5
+      md5: 98ca382b54cdd8487c84c8599ab15f54
+      size: 9741
+    - path: facts/poledna.ttl
+      hash: md5
+      md5: 14a505bb608819f41a08a52e49f2c952
+      size: 36727
+    outs:
+    - path: metrics/poledna.json
+      hash: md5
+      md5: 820f20faae708f30fed002da708f5203
+      size: 511
+  france_owners:
+    cmd: uv run python france_households.py
+    deps:
+    - path: ../../notebooks/data/insee/carreaux_200m_met.csv
+      hash: md5
+      md5: 23fd3b8c7984a193f767e3a87567634c
+      size: 465285717
+    - path: ../../skabm/calibration/facts.py
+      hash: md5
+      md5: 9156f6422e611187eb8d9a062b2bfa7c
+      size: 10195
+    - path: facts/france_national.ttl
+      hash: md5
+      md5: 27bf280c0d0113a2375937238f29827f
+      size: 471
+    - path: facts/france_owners.ttl
+      hash: md5
+      md5: 3e7141d4c74792a23018c2703ae0f543
+      size: 3573582
+    - path: france_households.py
+      hash: md5
+      md5: cb997d6de93c5ad353a05e07f2e89d90
+      size: 5475
+    outs:
+    - path: metrics/france_owners.json
+      hash: md5
+      md5: 5a68b0de16330eda867d9423771ec9f3
+      size: 160
+  poledna_facts:
+    cmd: claude -p "$(cat research/facts_calibration/prompts/poledna.md)" 
+      --allowedTools Skill Read "Bash(uv run *)" WebSearch WebFetch > 
+      research/facts_calibration/facts/poledna.ttl
+    deps:
+    - path: plugin/skills/skabm-facts/SKILL.md
+      hash: md5
+      md5: ea41ad35b1fe14de60dfaa23b7bc0f6e
+      size: 6613
+    - path: research/facts_calibration/prompts/poledna.md
+      hash: md5
+      md5: ad69ba7f28dd67c23199d48b82fc6862
+      size: 2102
+    - path: skabm/shacl_repair.ttl
+      hash: md5
+      md5: 5967cb7196cb2cdf965f88312efa2bba
+      size: 4862
+    outs:
+    - path: research/facts_calibration/facts/poledna.ttl
+      hash: md5
+      md5: 14a505bb608819f41a08a52e49f2c952
+      size: 36727
+  france_owners_facts:
+    cmd: uv run python france_households.py facts
+    deps:
+    - path: ../../notebooks/data/insee/RP2021_mobpro.parquet
+      hash: md5
+      md5: e52e289f94268119a7c84d39b7006268
+      size: 66406296
+    - path: ../../notebooks/data/insee/carreaux_200m_met.csv
+      hash: md5
+      md5: 23fd3b8c7984a193f767e3a87567634c
+      size: 465285717
+    - path: france_households.py
+      hash: md5
+      md5: cb997d6de93c5ad353a05e07f2e89d90
+      size: 5475
+    outs:
+    - path: facts/france_owners.ttl
+      hash: md5
+      md5: 3e7141d4c74792a23018c2703ae0f543
+      size: 3573582
+  france_households:
+    cmd: uv run python -m skabm.datasets Household=1000000 < 
+      facts/france_households.ttl > metrics/france_households.json
+    deps:
+    - path: ../../skabm/datasets.py
+      hash: md5
+      md5: a133c455e29bbcdd16f9e4f5907ff4cc
+      size: 13593
+    - path: ../../skabm/shacl_repair.py
+      hash: md5
+      md5: 98ca382b54cdd8487c84c8599ab15f54
+      size: 9741
+    - path: facts/france_households.ttl
+      hash: md5
+      md5: e24ced80cb03c117dc34b0a8393716be
+      size: 282662
+    outs:
+    - path: metrics/france_households.json
+      hash: md5
+      md5: 5c132ce1853404b31cff17def12cc7e0
+      size: 167
+  france_facts:
+    cmd: claude -p "$(cat 
+      research/facts_calibration/prompts/france_households.md)" --allowedTools 
+      Skill Read "Bash(uv run *)" WebSearch WebFetch > 
+      research/facts_calibration/facts/france_households.ttl
+    deps:
+    - path: notebooks/data/insee/carreaux_200m_met.csv
+      hash: md5
+      md5: 23fd3b8c7984a193f767e3a87567634c
+      size: 465285717
+    - path: plugin/skills/skabm-facts/SKILL.md
+      hash: md5
+      md5: ea41ad35b1fe14de60dfaa23b7bc0f6e
+      size: 6613
+    - path: research/facts_calibration/prompts/france_households.md
+      hash: md5
+      md5: e1cb30135b81161e2fb2aa0e66f0df79
+      size: 1274
+    - path: skabm/shacl_repair.ttl
+      hash: md5
+      md5: 5967cb7196cb2cdf965f88312efa2bba
+      size: 4862
+    outs:
+    - path: research/facts_calibration/facts/france_households.ttl
+      hash: md5
+      md5: e24ced80cb03c117dc34b0a8393716be
+      size: 282662

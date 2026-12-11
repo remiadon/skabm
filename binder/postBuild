@@ -11,7 +11,7 @@ pip install --no-cache-dir "${REPO_DIR}[voila]"
 cd "${REPO_DIR}/notebooks"
 failed=()
 for notebook in *.ipynb; do
-    if grep -qE "geo=True|geo_neighbors|geof:" "$notebook"; then
+    if grep -qE "geo=True|geo_neighbors|geof:|\.validate\(" "$notebook"; then
         rm "$notebook"
     elif grep -q "skabm.player" "$notebook"; then
         jupyter execute "$notebook" || failed+=("$notebook")

@@ -1,4 +1,4 @@
-"""calibration.parameters — the ``(N, D)`` adapter a parameter search consumes."""
+"""skabm.calibration — the ``(N, D)`` adapter a parameter search consumes."""
 
 import numpy as np
 import polars as pl

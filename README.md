@@ -5,7 +5,7 @@
 **Agent-based models written as equations, or in plain English, and run on a knowledge graph.**
 
 Say what an agent does, in a paper's equations or your own, and it becomes a rule. Run
-the rules over a population calibrated from public data, and get back every agent after
+the rules over a population drawn from published facts, and get back every agent after
 every tick, as polars: any macro quantity is one expression. Agents are nodes of an RDF
 graph ([maplib](https://github.com/DataTreehouse/maplib)), relations are its edges,
 populations are [polars](https://pola.rs) DataFrames, and the API is scikit-learn's.
@@ -155,7 +155,7 @@ came out of it.
 
 | Where to look next | |
 |---|---|
-| [notebooks/poledna](notebooks/poledna.ipynb) | Poledna et al. (2023)'s Austrian economy, its population calibrated from Eurostat, in five chapters: **0** calibration, **1** the quarter plus an intervention, **2** a banking layer whose distress spreads a step per quarter, **3** learned expectations as running sums on the signal nodes, **4** black-it parameter calibration read as an identification test |
+| [notebooks/poledna](notebooks/poledna.ipynb) | Poledna et al. (2023)'s Austrian economy, its agents generated from Eurostat and census facts, in five chapters: **0** the population, **1** the quarter plus an intervention, **2** a banking layer whose distress spreads a step per quarter, **3** learned expectations as running sums on the signal nodes, **4** black-it parameter calibration read as an identification test |
 | [notebooks/extraction](notebooks/extraction.ipynb) | what to *do* with derived state: Gini as one polars expression, an intervention that moves it, telemetry into JAX |
 
 ## Architecture
@@ -165,7 +165,9 @@ came out of it.
 | [skabm](skabm/README.md) | the engine: templates, the rule DSL and its SPARQL and JAX compilers, the simulator, what gets measured, rules from a description |
 | [skabm.behaviour](skabm/behaviour/README.md) | the agent behaviours, one module per type of agent, each rule named for its mechanism |
 | `skabm.space` | neighbourhoods on a lattice or among points, and the areas a link falls in |
-| [skabm.calibration](skabm/calibration/README.md) | populations fitted to public data, and parameters fitted to macro series with black-it |
+| `skabm.datasets` | populations drawn from published facts, as a graph |
+| `skabm.shacl_repair` | the facts vocabulary, its SHACL shapes, and the fewest changes that make a graph meet them |
+| [skabm.calibration](skabm/calibration/README.md) | behavioural parameters fitted to macro series with black-it |
 
 ## Limitations
 

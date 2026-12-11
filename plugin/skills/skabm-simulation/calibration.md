@@ -1,14 +1,14 @@
-# Calibration: the user's facts and targets, in skabm.calibration
+# The user's facts and targets: skabm.datasets and skabm.calibration
 
-Two problems share the word (`skabm/calibration/README.md`):
+Two problems, each its module:
 
-- **Population**: the agent rows, fitted to facts the user states about them ("mean income
-  is 3.2 for men and 2.8 for women, 60% of women work in care"). `make_dataset` draws the
-  rows, `GeneticConstraintCalibration` reconciles them.
-- **Parameters**: the free behavioural parameters, fitted to aggregates the model should
+- **Population** (`skabm.datasets`): the agent rows, drawn from facts about them ("mean income is 3.2 for men
+  and 2.8 for women, 60% of women work in care"). The facts go in a Turtle file (the
+  **skabm-facts** skill), `make_graph` draws the world from it.
+- **Parameters** (`skabm.calibration`): the free behavioural parameters, fitted to aggregates the model should
   reach. `simulator_model` adapts the simulator, black-it searches.
 
-The population is fitted once, frozen, and mapped by the `world()` every parameter
+The population is drawn once, frozen, and mapped by the `world()` every parameter
 candidate runs on. Do it in that order.
 
 ## Ask first
@@ -28,45 +28,50 @@ as a formula over named columns and get a yes:
   `KeyError` naming each) and any the user doubts, each with bounds. Every other value
   stays the cited one. Each free parameter needs a target that moves it.
 
-A fact or target the user cannot source is labelled theirs in the app, not the paper's.
+Each fact gets a source: the user's document, or a published figure you search for (INSEE,
+Eurostat, the paper's tables) and show them before using. A fact or target the user cannot
+source is labelled theirs in the app, not the paper's.
 
 ## Populations
 
-Sort each fact by the columns it touches:
-
-| Fact | Goes in | Example |
-|---|---|---|
-| one column: a share, a distribution | a sampler | `"sex": weighted_enum(sex, [0.5, 0.5], seed=1)` |
-| a category given a category | a conditional sampler | `"sector": pl.when(pl.col("sex") == "F").then(weighted_enum(sector, [0.6, 0.15, 0.25], seed=2)).otherwise(weighted_enum(sector, [0.1, 0.5, 0.4], seed=3))` |
-| a number by group | a constraint | `(pl.col("income").mean().over("sex"), pl.col("sex").replace_strict({"F": 2.8, "M": 3.2}, return_dtype=pl.Float64))` |
-| a number with a number | a constraint | `(pl.corr("age", "income"), 0.3)` |
+Write the agreed facts as the app's `facts.ttl` with the **skabm-facts** skill: one node
+per figure, a collection per table, its source and how it was read.
 
 ```python
-import polars as pl
-import polars_random as pr
+from pathlib import Path
 
-from skabm.calibration import GeneticConstraintCalibration, energy, make_dataset, weighted_enum
+from skabm.datasets import make_graph
 
-raw = make_dataset(samplers, n_agents=2_000, seed=0)
-cal = GeneticConstraintCalibration(constraints=constraints, n_generations=600, seed=0).fit(raw)
-people = pl.DataFrame(cal.samplers_).with_row_index("id")  # the fitted rows themselves
+facts = Path("facts.ttl").read_text()
+world = make_graph(facts, {"Firm": 120, "Household": 2_000})  # from the facts alone, links as edges
+world.validate(shape_graph="urn:shapes").results()  # the facts it misses, and what it has (None: it meets all)
 ```
 
-- **Enum, Categorical and Boolean columns are anchors**: the calibrators never move them.
-  A fact between two categories is therefore a conditional sampler, never a constraint.
-- **Every other column is permuted on its own.** A column that is a function of another
-  (a wage by sector, a coefficient by industry) is attached after the fit, never handed to
-  the calibrator, which would shuffle it away from its key.
-- **Permutation keeps each column's multiset, so its mean is fixed.** Group targets must
-  average to it: Σ n_g t_g = N · mean. At 50/50 with 2.8 and 3.2, the income sampler's
-  mean is 3.0. Set the sampler from the targets; shift the targets instead (as chapter 0
-  of `notebooks/poledna.ipynb` does) only when the user wants relative gaps, and say so.
-- **Seed every `pr.*` draw and `weighted_enum`**: the only way `make_dataset` reproduces.
-- **Check the fit.** The GA prints a warning above zero energy, which is usual for
-  continuous targets: raise `n_generations`, then report `cal.best_energy_` and a table
-  of each stated fact against the fitted rows in the app.
-- `cal.transform(rows)` resamples free columns within anchor groups for a population of
-  another size, without keeping the multisets.
+- **Generating** (`make_graph`): no code but the call. Each column takes the values its
+  facts name, or its declared range, and in each group the distribution of most entropy
+  that meets its facts: a mean gives a geometric shape, a mean of logs a power law. A link
+  column (`employer`) names agents of a class drawn before it (`fact:Link`, in proportion
+  to their `fact:weight`). A value, a range or a link missing from the file is a fact to
+  add, not code to write, and so is a field the class's template requires (a constant is a
+  share of 1). Accounting on the drawn agents (output from capacity, deposits by profit
+  share) needs the frames first: `generate` returns one per class, `report(agents,
+  read_facts(facts))` sets each fact against them, and after a few polars lines
+  `world.map(TEMPLATES[klass], frame)` maps each (`skabm.template`).
+- **Repairing** a population the user already has (`skabm.shacl_repair`): map it, read
+  `facts.ttl` into the world and `SHAPES` into `urn:shapes`, then
+  `apply(world, repair(world, "urn:shapes"))` makes the fewest moves of values between
+  agents. A column keeps its values, only who holds them changes, so its overall mean is
+  fixed and group targets must average to it (Σ n_g t_g = N · mean). Shift the targets
+  only when the user wants relative gaps, and say so.
+- **What moves** is the column a fact measures; the columns its conditions read stay.
+  Columns are drawn in order, so "band by city" then "owner by band" is one call; two
+  columns conditioned on each other raise `CycleError`: restate one fact.
+- **Facts that disagree** cannot all hold: the facts file keeps the direct measure and
+  leaves the proxy out (skabm-facts). Repairing or generating from facts that still
+  disagree leaves the gap on a few of them: validate and tell the user which.
+- **Only means and shares** are facts: a correlation, a variance or a Gini cannot be
+  imposed, so say so when the user states one.
+- A column that is a function of another (a wage by sector) is a share of 1 per group.
 - Ids become IRIs: `pl.format("person_{}", "id")` before `world.map(template.<class>, ...)`.
 
 ## Parameters
