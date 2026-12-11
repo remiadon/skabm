@@ -39,7 +39,8 @@ def holding(strategy) -> sp.Piecewise:
     return sp.Piecewise((1, sp.Eq(Trader.strategy, strategy)), (0, True))
 
 
-# The implementation's market.py, Market.update_fundamental
+# the open-source implementation of Brock & Hommes (1998): market.py,
+# Market.update_fundamental
 today = sp.Eq(Day.t, Day.market.t + 1)
 market_day = {
     Market.t: Market.t + 1,
@@ -49,7 +50,8 @@ market_day = {
     Market.ret: sum_over(Day.market, sp.Piecewise((Day.ret, today), (0, True))),
 }
 
-# The implementation's simulation.py, SpatialSimulation.get_agent_demands
+# the open-source implementation of Brock & Hommes (1998): simulation.py,
+# SpatialSimulation.get_agent_demands
 strategy_demand = {
     Trader.demand: sp.Piecewise(
         (fundamentalist, sp.Eq(Trader.strategy, FUND)),
@@ -58,7 +60,8 @@ strategy_demand = {
     )
 }
 
-# The implementation's market.py, Market.execute_orders; Brock & Hommes (1998), fitness with memory
+# Brock & Hommes (1998), fitness with memory; the price, the open-source
+# implementation's market.py, Market.execute_orders
 excess = sum_over(Trader.market, Trader.demand) / sum_over(Trader.market, 1)
 day_return = sp.Max(-max_return, sp.Min(max_return, price_impact * excess + Market.ret))
 change = Market.price * (sp.exp(day_return) - 1)

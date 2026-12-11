@@ -9,7 +9,7 @@ skabm's library is behaviours: `skabm/behaviour/<agent>.py`, one module per type
 (`firm`, `household`, `person`, `labour_market`, `trader`, `commuter`, `bank`, `macro`,
 `learning`). A rule is a SymPy dict named for the mechanism it implements
 (`firm.adaptive_output`, `labour_market.urn_ball_flow`), never after a researcher; the
-comment above it cites the source that introduced it, and the module's `PARAMETERS` hold
+comment above it names the source that introduced it in full (`Author (year) eq. n`), and the module's `PARAMETERS` hold
 that source's values. The polars functions that build an agent's opening state by an
 equation of a source sit with its rules (`household.opening_balance`,
 `firm.steady_state`); neighbourhoods and areas are `skabm.space`. A paper is not a

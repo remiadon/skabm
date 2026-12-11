@@ -5,6 +5,7 @@ the templates are hand-written, so only a test keeps them in step with the rules
 
 import importlib
 import pkgutil
+import re
 
 import polars as pl
 import pytest
@@ -135,6 +136,17 @@ def test_every_cited_value_is_read_and_has_one_value():
     for info in pkgutil.iter_modules(skabm.behaviour.__path__):
         check_cited(importlib.import_module(f"skabm.behaviour.{info.name}"))
     assert skabm.behaviour.defaults()  # raises on a name with two values
+
+
+def test_every_rule_names_its_source():
+    """A paper by its year, not "eq. 19" alone: the text is the rule's ``dct:source``."""
+    for info in pkgutil.iter_modules(skabm.behaviour.__path__):
+        module = importlib.import_module(f"skabm.behaviour.{info.name}")
+        for name, rule in vars(module).items():
+            if is_rule(rule):
+                found, source = skabm.behaviour.citations()[id(rule)]
+                assert found == name
+                assert re.search(r"\(\d{4}\)|^skabm: ", source), f"{name}: {source!r}"
 
 
 def check_cited(module) -> None:

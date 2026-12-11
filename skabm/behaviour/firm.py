@@ -207,8 +207,9 @@ households = (
     * (facing * calm + (1 - facing) * (1 + reallocated))
     * (1 - fear_unemployment * (1 - working))
 )
-# SI eqs. 32-35: orders O = A x_{t-1}, total demand, capacity from the workforce, output
-# the smaller, with SI §3.2.4's shocks to government and other final demand
+# Pangallo et al. (2024) SI eqs. 32-35: orders O = A x_{t-1}, total demand, capacity from
+# the workforce, output the smaller, with SI §3.2.4's shocks to government and other
+# final demand
 ordered = (
     sum_over(Order.supplier, Order.coefficient * Order.buyer.output)
     + households

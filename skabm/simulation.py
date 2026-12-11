@@ -33,48 +33,23 @@ SPARQL run is the reference the differentiable one is checked against.
 
 from __future__ import annotations
 
-import importlib
-import inspect
-import pkgutil
-import re
 import warnings
 from collections.abc import Callable, Iterator, Sequence
-from functools import cache
 
 import polars as pl
 import sympy as sp
 from maplib import Model
 from sklearn.base import BaseEstimator
 
-from skabm.behaviour import defaults
+from skabm.behaviour import citations, defaults
 from skabm.behaviour.learning import consumed, sac
-from skabm.dsl import is_rule, sparql
+from skabm.dsl import sparql
 from skabm.sparql import _PREFIXES, DEF_NS, EX_NS
 
 
 def rule_name(rule, index: int) -> str:
     """A rule's module-level name in ``skabm.behaviour``, or its slot."""
-    return _shipped().get(id(rule), (f"rule_{index}", ""))[0]
-
-
-@cache
-def _shipped() -> dict:
-    """``id(rule) -> (module-level name, its citation)`` for every rule in
-    skabm.behaviour: the comment block right above the rule's assignment."""
-    from skabm import behaviour
-
-    shipped: dict = {}
-    for module in pkgutil.iter_modules(behaviour.__path__):
-        found = importlib.import_module(f"skabm.behaviour.{module.name}")
-        text = inspect.getsource(found)
-        for name, value in vars(found).items():
-            if is_rule(value):
-                above = re.search(rf"((?:^#.*\n)*)^{name} = ", text, re.MULTILINE)
-                cited = " ".join(
-                    line.lstrip("# ") for line in above.group(1).splitlines()
-                )
-                shipped[id(value)] = (name, cited)
-    return shipped
+    return citations().get(id(rule), (f"rule_{index}", ""))[0]
 
 
 def _inject_metadata(model: Model, rules: Sequence) -> None:
@@ -88,7 +63,7 @@ def _inject_metadata(model: Model, rules: Sequence) -> None:
             (EX_NS + klass, EX_NS + "behaviour", iri),
             (iri, _RDF_TYPE, _BEHAVIOUR),
         ]
-        source = _shipped().get(id(rule), ("", ""))[1]
+        source = citations().get(id(rule), ("", ""))[1]
         if source:
             sources.append((iri, "http://purl.org/dc/terms/source", source))
     columns = ["subject", "predicate", "object"]

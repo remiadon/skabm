@@ -24,7 +24,8 @@ PARAMETERS = {
     flee_amount_threshold: 10.0,  # unsourced: a total flight that destabilises every bank
 }
 
-# Contagion, one step at a time: last step's flight distresses the banks this step.
+# skabm: contagion one step at a time, last step's flight distressing the banks this
+# step; no published calibration
 fled = total(Household.flees_amount) + total(Firm.flees_amount)  # last step's flight
 distress = {
     Bank.distressed: sp.Piecewise(

@@ -10,9 +10,7 @@ and ``errors`` shows what a callback raised, which Voilà would otherwise swallo
 prints the rules a page's sliders act on in LaTeX, those sliders' parameters in colour.
 """
 
-import inspect
 import io
-import sys
 import time
 import zipfile
 from collections.abc import Callable, Iterator
@@ -25,6 +23,7 @@ import sympy as sp
 from IPython.display import Markdown
 from sympy.printing.latex import greek_letters_set
 
+from skabm.behaviour import citations
 from skabm.dsl import _Rule
 
 
@@ -151,28 +150,6 @@ def _latex(name: str) -> str:
     return r"\mathrm{" + name.replace("_", r"\_").replace(".", "{.}") + "}"
 
 
-def _named(rule: dict) -> str:
-    """The rule's name in its behaviour module and the comment citing its source, the
-    nearest one above it, past the sub-expressions in between."""
-    for module in [
-        m for n, m in list(sys.modules.items()) if n.startswith("skabm.behaviour.")
-    ]:
-        for name, value in vars(module).items():
-            if value is rule:
-                lines = inspect.getsource(module).splitlines()
-                at = next(
-                    i for i, line in enumerate(lines) if line.startswith(f"{name} = ")
-                )
-                while at and not lines[at - 1].startswith("#"):
-                    at -= 1
-                above = []
-                while at and lines[at - 1].startswith("#"):
-                    at -= 1
-                    above.insert(0, lines[at].lstrip(" #"))
-                return f"**{name}** — {' '.join(above)}"
-    return "a rule of this page"
-
-
 def rules(steps: list, sliders) -> Markdown:
     """The rules of *steps* reading a parameter named in *sliders*, numbered as they
     run, with what each writes from it (a sub-expression several fields share named
@@ -203,8 +180,9 @@ def rules(steps: list, sliders) -> Markdown:
         # a dot between factors, or two names in roman type read as one
         printed = partial(sp.latex, symbol_names=names, mul_symbol="dot")
         subs, exprs = sp.cse(list(shown.values()))
+        name, source = citations().get(id(rule), ("rule", "this page's own"))
         lines += [
-            f"{i}. {_named(rule)}",
+            f"{i}. **{name}** — {source}",
             "",
             *(f"$${sp.latex(x)} = {printed(e)}$$" for x, e in subs),
             *(rf"$${f} \leftarrow {printed(e)}$$" for f, e in zip(shown, exprs)),

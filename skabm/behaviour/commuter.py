@@ -120,6 +120,7 @@ route_choice = {
         Commuter.route,
     )
 }
+# skabm: the commuters on each route, by weight
 route_load = {Route.load: sum_over(Commuter.route, Commuter.weight)}
 # Bureau of Public Roads (1964), Traffic Assignment Manual
 link_load = {
@@ -132,6 +133,7 @@ link_load = {
 bpr_delay = {
     Link.time: Link.t0 * (1 + bpr_alpha * (Link.flow / Link.capacity) ** bpr_beta)
 }
+# skabm: a commuter's time and mode read off its route, and its draw for the next day
 mode = Commuter.route.mode
 commuter_state = {
     Commuter.time: Commuter.route.extra

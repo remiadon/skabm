@@ -31,7 +31,7 @@ PARAMETERS = {
 
 # del Rio-Chanona et al. (2021), J. R. Soc. Interface 18:20200898
 clock = {Clock.t: Clock.t + 1}
-# eq. 19 (the exponent's sign as the text implies)
+# del Rio-Chanona et al. (2021) eq. 19 (the exponent's sign as the text implies)
 years = total(Clock.t) * weeks_per_step / 52
 since = years - shock_start
 initial, final = Occupation.demand_init, Occupation.demand_final
@@ -45,7 +45,7 @@ s_curve_target = {
         ),
     )
 }
-# eqs. 7, 9-12
+# del Rio-Chanona et al. (2021) eqs. 7, 9-12
 employed, wanted = Occupation.employment, Occupation.target_demand
 realised = employed + Occupation.vacancies
 excess = sp.Min(employed, gamma * sp.Max(0, realised - wanted))
@@ -55,7 +55,7 @@ separations_openings = {
     Occupation.openings: delta_v * employed + (1 - delta_v) * shortfall,
     Occupation.app_norm: sum_over(Edge.src, Edge.weight * Edge.dst.vacancies),
 }
-# eq. 17
+# del Rio-Chanona et al. (2021) eq. 17
 origin = Edge.src
 share = sp.Piecewise(
     (origin.unemployment / origin.app_norm, origin.app_norm > 0), (0, True)
@@ -64,7 +64,7 @@ applications = {
     Occupation.applications: Occupation.vacancies
     * sum_over(Edge.dst, Edge.weight * share)
 }
-# eq. 16
+# del Rio-Chanona et al. (2021) eq. 16
 u_i, z_i = Edge.src.unemployment, Edge.src.app_norm
 v_j, s_j = Edge.dst.vacancies, Edge.dst.applications
 urn_ball_flow = {
@@ -76,7 +76,7 @@ urn_ball_flow = {
         (0, True),
     )
 }
-# eqs. 13-15, Methods (long-term unemployment)
+# del Rio-Chanona et al. (2021) eqs. 13-15, Methods (long-term unemployment)
 hired, matched = sum_over(Edge.dst, Edge.flow), sum_over(Edge.src, Edge.flow)
 unemployed, separated = Occupation.unemployment, Occupation.separations
 job_finding = {

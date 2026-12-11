@@ -120,16 +120,17 @@ deaths, lockdown, mandates = (
 # Methods eqs. 2, 4, 6: fear keeps those who can work from home away from work
 fear = 1 - sp.exp(-fear_infection * deaths)
 presence = Person.employed * (1 - Person.wfh * (mandates + (1 - mandates) * fear))
-# SI §1, eqs. 14-18, through the places people share: sum_j omega_ij I_j is a sum over
-# i's places of the place's weight times the infectiousness met there
+# Pangallo et al. (2024) SI §1, eqs. 14-18, through the places people share:
+# sum_j omega_ij I_j is a sum over i's places of the place's weight times the
+# infectiousness met there
 place_contacts = {
     Place.mass: sum_over(Person.home, infectiousness)
     + sum_over(Person.school, infectiousness)
     + sum_over(Person.community, infectiousness)
     + sum_over(Person.work, infectiousness * presence)
 }
-# Methods: closures cut contacts in industry k by s_k = 1 - ESS_k, and fear those in
-# customer-facing ones by Lambda^EPI (eq. 5)
+# Pangallo et al. (2024) Methods: closures cut contacts in industry k by
+# s_k = 1 - ESS_k, and fear those in customer-facing ones by Lambda^EPI (eq. 5)
 weight, closed = Industry.community_weight, 1 - Industry.essential
 facing = Industry.customer_facing
 left_open = (
@@ -144,8 +145,8 @@ exposure = {
     + left_open * Person.community.weight * Person.community.mass
     + presence * coalesce(Person.work.weight * Person.work.mass, 0)
 }
-# Methods eq. 1 and Fig. 6c, each stage left with a daily probability of 1 over its
-# mean length, as the replication package does (spread.c)
+# Pangallo et al. (2024) Methods eq. 1 and Fig. 6c, each stage left with a daily
+# probability of 1 over its mean length, as the replication package does (spread.c)
 u = Uniform("u", 0, 1)
 latent_exit = 1 / (incubation_days - presymptomatic_days)
 
