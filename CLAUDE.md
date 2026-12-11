@@ -30,7 +30,7 @@ A parameter's value lives in the `PARAMETERS` of the module whose rules read it,
 
 ## fastrdf
 
-skABM runs on fastrdf, fastrdf's continuation, one package with what was fastrdf Enterprise Edition. Call a feature (`Model.validate`, `infer`, GeoSPARQL) directly and never add a stand-in for it, such as SHACL shapes re-run through `Model.query`: one code path to audit. `binder/postBuild` drops the pages that use GeoSPARQL or `validate` rather than degrading them.
+skABM runs on fastrdf, maplib's continuation, one package with what was maplib Enterprise Edition. Call a feature (`Model.validate`, `infer`, GeoSPARQL) directly and never add a stand-in for it, such as SHACL shapes re-run through `Model.query`: one code path to audit.
 
 ## Showcase pages (maintainers)
 
@@ -39,4 +39,4 @@ The pages in `notebooks/` are skabm's showcase for stakeholders, served free on 
 - A page is the paper's model on the paper's own data, built on `skabm.player.Player`: nothing runs before Run, each step is drawn as it comes, a pace slider, a replay slider. Its last cell is `skabm.player.rules(RULES, sliders)`: the rules its sliders act on, in LaTeX, those sliders' parameters in colour.
 - It must fit a Binder session (1 GB guaranteed, 2 GB max). Measure with `/usr/bin/time -l uv run --extra voila jupyter execute notebooks/<name>.ipynb` plus one full run. `binder/postBuild` executes every page that imports `skabm.player`, caching its downloads (a page whose data server is down is reported, not fatal: the image serves every page); `binder/start` caps polars at two threads. `binder/check` builds what Binder builds, the committed HEAD on a cold data cache with every page strict, and runs at pre-push to main: local caches hide a failing download from nbmake.
 - A page on a paper's data ends its setup with one cheap `assert` of what the paper states about that data (Pangallo's steady state, del Rio-Chanona's eq. 21 network, Poledna's opening deposits), so the page and its validation test cannot drift apart unnoticed.
-- Each page has a row in the README's Binder table (Model | Live page | Reference | Engine | Main plot), and runs under `pytest --nbmake` at pre-push. A page on `skabm.space`'s GeoSPARQL helpers is local only: `postBuild` drops it from the image and its row says so.
+- Each page has a row in the README's Binder table (Model | Live page | Reference | Engine | Main plot), and runs under `pytest --nbmake` at pre-push.

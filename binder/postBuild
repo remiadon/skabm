@@ -4,16 +4,13 @@
 # census data) is in the image and a session doesn't refetch it.  The image is one for
 # every page, so a page whose setup fails (a data server down) is reported and left to
 # fetch when a session opens, rather than failing the others' build; BINDER_STRICT=1
-# (binder/check) fails instead.  A page on skabm.space's GeoSPARQL helpers or on
-# validate is removed from the image, local only: none has been measured on Binder yet.
+# (binder/check) fails instead.
 set -euo pipefail
 pip install --no-cache-dir "${REPO_DIR}[voila]"
 cd "${REPO_DIR}/notebooks"
 failed=()
 for notebook in *.ipynb; do
-    if grep -qE "geo=True|geo_neighbors|geof:|\.validate\(" "$notebook"; then
-        rm "$notebook"
-    elif grep -q "skabm.player" "$notebook"; then
+    if grep -q "skabm.player" "$notebook"; then
         jupyter execute "$notebook" || failed+=("$notebook")
     fi
 done
