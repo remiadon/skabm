@@ -2,7 +2,10 @@
 
 Day-to-day route choice (Horowitz 1984; Cascetta 1989), pivot-point nested-logit mode
 shares (Koppelman 1983), daily replanning (Horni, Nagel & Axhausen 2016), BPR link
-delays (Bureau of Public Roads 1964), and the traffic an area's links carry.
+delays (Bureau of Public Roads 1964), and the traffic an area's links carry.  A
+commuter drawn by ``make_graph`` (its ``home``, ``work`` and census ``mode``) is its own
+OD: ``trips`` gives it its ends, options and bike and walk legs, ``reroute`` its car and
+bus routes, and ``option_census`` its home-work pair's census shares as the pivot's base.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from sympy.stats import Uniform
 from skabm.dsl import (
     Agents,
     coalesce,
+    distance,
+    gather,
     intersects,
     pick,
     running_sum,
@@ -37,6 +42,7 @@ _EDGES = "fastrdf:inversePredicate def:src ; fastrdf:predicate def:dst"
 Route, Option, Commuter = Agents("Route"), Agents("Option"), Agents("Commuter")
 Link, Area = Agents("Link"), Agents("Area")
 bus_factor, theta, anchor, mu, replan = sp.symbols("bus_factor theta anchor mu replan")
+walk_reach, bike_reach = sp.symbols("walk_reach bike_reach")
 peak_factor, demand, bpr_alpha, bpr_beta = sp.symbols(
     "peak_factor demand bpr_alpha bpr_beta"
 )
@@ -50,6 +56,8 @@ PARAMETERS = {
     demand: 1.0,  # scenario knob: period of the year, 1 = school-term weekday
     bpr_alpha: 0.15,  # Bureau of Public Roads (1964)
     bpr_beta: 4.0,  # Bureau of Public Roads (1964)
+    walk_reach: 4_000.0,  # unsourced: crow-fly metres beyond which a census walk is an artefact
+    bike_reach: 15_000.0,  # unsourced: the same for a bike
 }
 
 
@@ -69,6 +77,38 @@ route_time = {
         (0, sp.Eq(Route.mode, 0) & (sum_over(Route.via, 1 - Route.via.car) > 0)),
         (1, True),
     ),
+}
+# skabm: the commuters of the trip's home-work pair the census puts on the option's mode
+# (as make_graph drew them), none where the mode cannot make the trip: a census walk of
+# 25 km is a home-worker's or a second home's, not an option
+trip = Option.commuter
+crow = distance(trip.origin.geometry, trip.destination.geometry)
+pair = sp.Eq(Commuter.home, gather(trip, Commuter.home)) & sp.Eq(
+    Commuter.work, gather(trip, Commuter.work)
+)
+reachable = (sp.Ne(Option.mode, MODES["walk"]) | (crow <= walk_reach)) & (
+    sp.Ne(Option.mode, MODES["bike"]) | (crow <= bike_reach)
+)
+option_census = {
+    Option.census: sp.Piecewise(
+        (
+            sum_where(
+                Commuter, pair & sp.Eq(Commuter.mode, Option.mode), Commuter.weight
+            ),
+            reachable,
+        ),
+        (0, True),
+    )
+}
+# Koppelman (1983) J. Transp. Eng. 109(4): the observed share the pivot starts from
+option_share0 = {
+    Option.share0: sp.Piecewise(
+        (
+            Option.census / total_by(Option.od, Option.census),
+            total_by(Option.od, Option.census) > 0,
+        ),
+        (0, True),
+    )
 }
 # Ben-Akiva & Lerman (1985), Discrete Choice Analysis, ch. 10
 option_sum = {
@@ -113,7 +153,8 @@ route_choice = {
             sp.Eq(Route.od, Commuter.od)
             & (Route.prob > 1e-9)
             & (draw < Route.cum)
-            & ((Commuter.u < replan) | sp.Eq(Commuter.route.open, 0)),
+            # replanning, on a route closed to its mode, or on none yet
+            & ((Commuter.u < replan) | sp.Eq(coalesce(Commuter.route.open, 0), 0)),
             Route.cum,
         ),
         Commuter.route,
@@ -225,6 +266,8 @@ def routes(
 }}"""
     ).select(id=_id("n"), c="c")
     # links are graph nodes too: dropped here; the nodes' order breaks a tie in the snap
+    # ponytail: three polars joins (snap, then each trip's two ends); a rule's pick of the
+    # nearest reachable junction replaces them once fastrdf orders by distance in rules
     junctions = nodes.join(strong, on="id", maintain_order="left")
     largest = junctions.group_by("c").len().sort("len", "c", descending=[True, False])
     reachable = junctions.filter(pl.col("c") == largest["c"][0])
@@ -288,3 +331,99 @@ def routes(
 def _id(column: str) -> pl.Expr:
     """The id an ``ex:`` IRI column names: ``<...skabm#W>`` is ``W``."""
     return pl.col(column).str.strip_prefix(f"<{EX_NS}").str.strip_suffix(">")
+
+
+# a place's junctions, numbered: those inside its outline, or the nearest to its point
+_ENDS = """{ SELECT ?p ?j (ROW_NUMBER() OVER (PARTITION BY ?p ORDER BY ?j) AS ?k) WHERE {
+    ?p a ex:Place ; def:geometry ?g . ?j a ex:Junction ; def:geometry ?h .
+    FILTER(geof:sfIntersects(?h, ?g)) } }
+  UNION
+  { SELECT ?p ?j (1 AS ?k) WHERE { { SELECT ?p ?j (ROW_NUMBER() OVER (PARTITION BY ?p ORDER BY ?d ?j) AS ?r) WHERE {
+    ?p a ex:Place ; def:geometry ?g . FILTER(STRSTARTS(STR(?g), "POINT"))
+    ?j a ex:Junction ; def:geometry ?h . BIND(geof:distance(?h, ?g, uom:metre) AS ?d) } } FILTER(?r = 1) } }"""
+
+
+def trips(world: Model, walk: float = 1.3, bike: float = 4.2) -> None:
+    """Each ``Commuter``'s trip in *world*, from its ``home`` and ``work`` places: a
+    junction drawn uniformly inside each (the nearest to a place given as a point), its
+    own ``od`` and ``u``, a ``weight`` of the places' ``commuters`` over the commuters
+    drawn, an ``Option`` per mode, and the bike and walk legs, crow-fly x 1.3 at *bike*
+    and *walk* m/s (500 m at least).  Car and bus routes are ``reroute``'s.
+
+    ponytail: SPARQL updates run once, the opening state; derivations by ``Model.infer``
+    when fastrdf's rules can draw.
+    """
+    for place, end in (("home", "origin"), ("work", "destination")):
+        world.update(
+            _PREFIXES
+            + f"""INSERT {{ ?c def:{end} ?j }} WHERE {{
+  {{ SELECT ?p (COUNT(?j) AS ?n) WHERE {{ {_ENDS} }} GROUP BY ?p }}
+  ?c a ex:Commuter ; def:{place} ?p .
+  BIND(xsd:integer(FLOOR(RAND() * ?n)) + 1 AS ?k)
+  {{ {_ENDS} }}
+}}"""
+        )
+    world.update(
+        _PREFIXES
+        + """INSERT { ?c def:od ?od ; def:u ?u ; def:weight ?w } WHERE {
+  { SELECT (SUM(?m) AS ?total) WHERE { ?p a ex:Place ; def:commuters ?m } }
+  { SELECT (COUNT(?x) AS ?n) WHERE { ?x a ex:Commuter } }
+  ?c a ex:Commuter .
+  BIND(STRAFTER(STR(?c), "#") AS ?od) BIND(RAND() AS ?u) BIND(xsd:double(?total) / ?n AS ?w)
+}"""
+    )
+    world.update(
+        _PREFIXES
+        + """INSERT { ?o a ex:Option ; def:od ?od ; def:mode ?m ; def:commuter ?c } WHERE {
+  ?c a ex:Commuter ; def:od ?od .
+  VALUES (?m ?code) { (0e0 "0") (1e0 "1") (2e0 "2") (3e0 "3") }
+  BIND(IRI(CONCAT(STR(?c), "_", ?code)) AS ?o)
+}"""
+    )
+    world.update(
+        _PREFIXES
+        + f"""INSERT {{ ?r a ex:Route ; def:od ?od ; def:option ?o ; def:mode ?m ; def:rank ?m ; def:extra ?t }}
+WHERE {{
+  ?o a ex:Option ; def:od ?od ; def:mode ?m ; def:commuter ?c .
+  VALUES (?m ?speed) {{ (2e0 {float(bike)}e0) (3e0 {float(walk)}e0) }}
+  ?c def:origin/def:geometry ?a ; def:destination/def:geometry ?b .
+  BIND(geof:distance(?a, ?b, uom:metre) AS ?d)
+  BIND(IRI(CONCAT(STR(?o), "_crow")) AS ?r) BIND(1.3e0 * IF(?d < 500e0, 500e0, ?d) / ?speed AS ?t)
+}}"""
+    )
+
+
+def reroute(
+    world: Model,
+    junctions: pl.DataFrame,
+    modes: Sequence[str] = ("car", "bus"),
+    cost: str = "t0",
+    bus_wait: float = 480.0,
+    walk: float = 1.3,
+) -> int:
+    """Each commuter's shortest path by each of *modes* on *world*'s links as they are
+    now, mapped into it: the column generation step after an intervention (or
+    congestion); a path already known maps to the same route and adds nothing.  A bus
+    waits *bus_wait* seconds (half a typical headway); a trip end off the reachable
+    network walks to it at *walk* m/s.  Returns how many routes *world* has.
+    """
+    from skabm import template  # a behaviour module needs templates only here
+
+    ods = world.query(
+        _PREFIXES
+        + "SELECT ?od ?o ?d WHERE { ?c a ex:Commuter ; def:od ?od ; def:origin ?o ; def:destination ?d }"
+    ).select("od", origin=_id("o"), destination=_id("d"))
+    ends = junctions.select("id", "x", "y", speed=pl.lit(walk))
+    for mode in modes:
+        found, via = routes(world, junctions, ends, ods, MODES[mode], cost)
+        world.map(
+            template.route,
+            found.with_columns(
+                extra=pl.col("extra") + (bus_wait if mode == "bus" else 0.0),
+                option=pl.format("{}_{}", "od", pl.lit(int(MODES[mode]))),
+            ).sort("id"),
+        )
+        world.map(template.via, via.sort("id", "via"))
+    return world.query(_PREFIXES + "SELECT (COUNT(?r) AS ?n) WHERE { ?r a ex:Route }")[
+        "n"
+    ][0]

@@ -392,12 +392,17 @@ order = _agent(
 )
 place = _agent(
     "Place",
-    "weight mass",
+    "weight mass population commuters",
+    {"name": pl.String, "geometry": WKT},
     required=("weight",),
     doc={
         "weight": "contact weight between two people meeting here, kappa x omega / "
         "<omega> (eq. 14)",
         "mass": "infectiousness of the people here this step, summed",
+        "population": "residents",
+        "commuters": "residents commuting to work",
+        "name": "the place's name",
+        "geometry": "WKT polygon of its outline, or the point at its centre",
     },
 )
 
@@ -511,6 +516,17 @@ link = _agent(
         "geometry": "WKT line: the areas it touches are the ones it intersects",
     },
 )
+junction = _agent(
+    "Junction",
+    "x y",
+    {"geometry": WKT},
+    ("x", "y", "geometry"),
+    doc={
+        "x": "metres east of the network's centre",
+        "y": "metres north of it",
+        "geometry": "WKT point",
+    },
+)
 route = _agent(
     "Route",
     "mode rank extra time open prob cum load",
@@ -532,12 +548,14 @@ route = _agent(
 )
 option = _agent(
     "Option",
-    "mode share0 s s0 share",
-    {"od": pl.String},
-    ("mode", "share0", "od"),
+    "mode census share0 s s0 share",
+    {"od": pl.String, "commuter": Link("Commuter")},
+    ("mode", "od"),
     doc={
         "mode": "0 car, 1 bus, 2 bike, 3 walk",
+        "census": "commuters of its commuter's home-work pair on this mode, within reach",
         "share0": "observed (census) share of the OD's commuters using this mode",
+        "commuter": "the commuter whose trip it is, when each commuter is its own OD",
         "s": "sum over its open routes of exp(-theta x time)",
         "s0": "s in the base period",
         "share": "share of the OD's commuters using this mode now",
@@ -546,13 +564,27 @@ option = _agent(
 )
 commuter = _agent(
     "Commuter",
-    "weight u time car bus bike walk",
+    "weight u time car bus bike walk mode",
     # a commuter is somebody's household member going to somebody's firm: the link is
     # optional, so a transport-only world leaves it null, and a world that also runs
     # the economic rules has one graph rather than two vocabularies for one person.
-    {"od": pl.String, "route": Link("Route"), "household": Link("Household")},
-    required=("weight", "od", "route"),
+    {
+        "od": pl.String,
+        "route": Link("Route"),
+        "household": Link("Household"),
+        "home": Link("Place"),
+        "work": Link("Place"),
+        "ring": pl.String,
+        "origin": Link("Junction"),
+        "destination": Link("Junction"),
+    },
     doc={
+        "mode": "the census's mode for the commuter, as drawn: 0 car, 1 bus, 2 bike, 3 walk",
+        "home": "the place the commuter lives in",
+        "work": "the place the commuter works in",
+        "ring": "core if home is one of the study's core places, else outer",
+        "origin": "the junction the trip starts at, inside home",
+        "destination": "the junction it ends at, inside work",
         "weight": "real commuters this sampled one stands for",
         "u": "uniform draw deciding tomorrow's replanning",
         "time": "travel time today, seconds",
@@ -613,6 +645,7 @@ TEMPLATES = {
         edge,
         clock,
         link,
+        junction,
         route,
         option,
         commuter,

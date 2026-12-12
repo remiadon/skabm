@@ -1,5 +1,5 @@
 #!/bin/bash
 # A Binder session has 1-2 GB, and polars (fastrdf's too) holds memory per worker thread:
-# the Bayonne page peaks at 1.4 GB on two threads, where a bare run on twelve took 1.8.
+# a page's peak grows with them (Bayonne's, when it was here: 1.4 GB on two, 1.8 on twelve).
 export POLARS_MAX_THREADS=2 RAYON_NUM_THREADS=2
 exec "$@"

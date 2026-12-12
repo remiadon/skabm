@@ -38,7 +38,7 @@ repos:
                   nbformat.write(nb, path)
           '
         language: system
-        files: ^notebooks/.*\.ipynb$
+        files: ^(notebooks|apps)/.*\.ipynb$
         stages: [pre-commit]
 
       # Per-commit: only the tests that touch what changed. testmon keeps a

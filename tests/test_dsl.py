@@ -320,3 +320,41 @@ def test_the_poledna_quarter_runs_in_jax_too(poledna_params):
         for field in fields:
             got = np.asarray(state[klass][field])[order]
             assert got == pytest.approx(agents[field].to_numpy(), rel=1e-9), field
+
+
+def test_osm_links_cuts_ways_at_intersections_and_keeps_oneways_one_way():
+    from skabm.space import osm_links
+
+    node = lambda i, lon: {"type": "node", "id": i, "lon": lon, "lat": 0.0}
+    elements = [node(1, 0.0), node(2, 0.001), node(3, 0.002), node(4, 0.003)] + [
+        {
+            "type": "way",
+            "id": 10,
+            "nodes": [1, 2, 3],
+            "tags": {"highway": "residential"},
+        },
+        {
+            "type": "way",
+            "id": 11,
+            "nodes": [2, 4],
+            "tags": {"highway": "primary", "oneway": "yes", "lanes": "2"},
+        },
+        {
+            "type": "way",
+            "id": 12,
+            "nodes": [3, 4],
+            "tags": {"highway": "service"},
+        },  # a driveway: no link
+    ]
+    links, junctions = osm_links(elements)
+    pairs = set(links.select("src", "dst").iter_rows())
+    assert pairs == {("1", "2"), ("2", "1"), ("2", "3"), ("3", "2"), ("2", "4")}
+    primary = links.filter(pl.col("src") == "2", pl.col("dst") == "4").row(
+        0, named=True
+    )
+    assert primary["capacity"] == 2 * 1500 and primary["t0"] == pytest.approx(
+        primary["length"] / (50 / 3.6)
+    )
+    assert sorted(junctions["id"]) == ["1", "2", "3", "4"] and junctions[
+        "x"
+    ].mean() == pytest.approx(0, abs=1e-6)

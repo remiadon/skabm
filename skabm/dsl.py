@@ -145,6 +145,13 @@ class intersects(BooleanFunction):
     nargs = 2
 
 
+class distance(sp.Function):
+    """``distance(Option.commuter.origin.geometry, Option.commuter.destination.geometry)``:
+    metres between two WKT geometries, GeoSPARQL's ``geof:distance``."""
+
+    nargs = 2
+
+
 OPERATORS = (gather, total, mean, sum_over, total_by, running_sum, pick, sum_where)
 RELATIONAL = (sum_over, total_by, running_sum, pick, sum_where)
 
@@ -354,6 +361,15 @@ def _classes(e) -> set:
     return {owner(s)[0] for s in e.atoms(sp.Symbol) if owner(s) and s.name[0] != "@"}
 
 
+def _roots(e) -> set:
+    """Classes *e* reads from its own agent: a path's first hop, not its far end."""
+    if isinstance(e, gather):
+        return _roots(e.args[0])
+    if e.is_Symbol:
+        return {owner(e)[0]} if owner(e) and e.name[0] != "@" else set()
+    return set().union(*map(_roots, e.args)) if e.args else set()
+
+
 def _target(link, klass: str) -> tuple[str, str]:
     """``(field, target class)`` of a link followed from *klass*."""
     src, field = owner(link)
@@ -428,6 +444,8 @@ def _arithmetic(e, p, bind) -> str:  # noqa: PLR0911, PLR0912 - one branch per S
     }.get(type(e))
     if function:
         return f"{function}({', '.join(map(p, e.args))})"
+    if isinstance(e, distance):
+        return f"geof:distance({p(e.args[0])}, {p(e.args[1])}, uom:metre)"
     if isinstance(e, (sp.Max, sp.Min)):
         cmp = ">" if isinstance(e, sp.Max) else "<"
         return reduce(
@@ -674,16 +692,7 @@ class _Where:
 
         sub = _Where(self.query, self.fresh("pick"), alias=alias)
         sub.required.append(f"{agent} a ex:{klass} . {sub.agent} a ex:{cls} .")
-        for test in where.args if isinstance(where, sp.And) else (where,):
-            fields = [a for a in test.args if a.is_Symbol and owner(a)]
-            if isinstance(test, sp.Eq) and len(fields) == 2:
-                # a join on a shared variable, not a filter on every pair
-                sides = sorted(fields, key=lambda s: owner(s)[0] == cls)
-                field = owner(sides[1])[1]
-                sub.reads[sub.agent, field] = sub.expr(sides[0], agent, klass)
-                sub.required.append(
-                    f"{sub.agent} def:{field} {sub.reads[sub.agent, field]} ."
-                )
+        self.join(sub, where, cls, agent, klass)
         rank, n = self.fresh("r"), self.fresh("n")
         sub.binds.append(f"FILTER({sub.expr(where, sub.agent, cls)})")
         sub.binds.append(f"BIND({sub.expr(order, sub.agent, cls)} AS {rank})")
@@ -695,6 +704,28 @@ class _Where:
         )
         return sub.agent
 
+    def join(self, sub: _Where, where, cls: str, agent: str, klass: str) -> None:
+        """Each ``Eq`` of *where* between a field of the candidate class *cls* and
+        something read from the rule's agent becomes a join on a shared variable, not a
+        filter on every pair: ``Eq(Commuter.home, Option.commuter.home)``."""
+        for test in where.args if isinstance(where, sp.And) else (where,):
+            if not isinstance(test, sp.Eq):
+                continue
+            mine = [
+                a for a in test.args if a.is_Symbol and owner(a) and owner(a)[0] == cls
+            ]
+            theirs = [a for a in test.args if _roots(a) and cls not in _roots(a)]
+            if (
+                len(mine) == 1
+                and len(theirs) == 1
+                and (sub.agent, owner(mine[0])[1]) not in sub.reads
+            ):
+                field = owner(mine[0])[1]
+                sub.reads[sub.agent, field] = sub.expr(theirs[0], agent, klass)
+                sub.required.append(
+                    f"{sub.agent} def:{field} {sub.reads[sub.agent, field]} ."
+                )
+
     def where(self, e, agent: str, klass: str) -> str:
         """``sum_where``: the agents of the class meeting the test, which reads both."""
         cls, test, inner = str(e.args[0]), e.args[1], e.args[2]
@@ -702,6 +733,7 @@ class _Where:
             raise DSLError(f"{e}: sum {cls} agents for a {klass}, not its own class")
         sub = _Where(self.query, self.fresh("w"), alias={**self.alias, klass: agent})
         sub.required.append(f"{agent} a ex:{klass} . {sub.agent} a ex:{cls} .")
+        self.join(sub, test, cls, agent, klass)
         sub.binds.append(f"FILTER({sub.expr(test, sub.agent, cls)})")
         return self.subquery(sub, sub.expr(inner, sub.agent, cls), agent)
 

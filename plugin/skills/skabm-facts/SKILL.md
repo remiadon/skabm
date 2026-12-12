@@ -1,6 +1,6 @@
 ---
 name: skabm-facts
-description: Writing stylized facts about a population (means and shares of agents' columns, per group, with a target, a tolerance and a source) as a Turtle file in the vocabulary of skabm/shacl_repair.ttl, from what a user states or from published sources scouted on request (INSEE, Eurostat, a paper's tables). The file is what people review and agree on before generate() draws a population from it alone, or skabm.shacl_repair repairs a mapped population to it. Use when the user states facts about a population, asks to find the figures a population should match, or a DVC stage asks for a facts file. skabm-simulation loads it for its populations.
+description: Writing stylized facts about a population (means and shares of agents' columns, per group, with a target, a tolerance and a source) as a Turtle file in the vocabulary of skabm/shacl_repair.ttl, from what a user states or from published sources scouted on request (INSEE, Eurostat, a paper's tables). The file is what people review and agree on before make_graph() draws a population from it alone, or skabm.shacl_repair repairs a mapped population to it. Use when the user states facts about a population, asks to find the figures a population should match, or a DVC stage asks for a facts file. skabm-simulation loads it for its populations.
 ---
 
 # skabm-facts: from a description to a facts graph
@@ -41,6 +41,14 @@ agents or the request. Since `generate` reads nothing else:
   when the source gives one.
 - **A value every agent of a group has** (an industry's coefficient) is a share of 1:
   `[ fact:equals "CPA_B" ; fact:value 275227.5 ; fact:target 1.0 ]`.
+- **Things that are as they are, not drawn** (the places commuters name, a table's
+  industries, one agent per code) are plain individuals, not facts: `ex:64102 a ex:Place ;
+  def:name "Bayonne" ; def:population 53312.0 ; def:geometry "POLYGON(...)"^^geo:wktLiteral .`,
+  their id the code the drawn agents' columns name (`fact:equals "64102"`), one `#` line
+  above them giving each column's source. `make_graph` reads them as they are.
+- **A categorical column a rule compares to numbers** (a commuter's `def:mode`, read
+  against a route's) takes the rule module's codes (`MODES`: 0 car, 1 bus, 2 bike, 3 walk),
+  stated in the header.
 - **A link column** (a template field naming another class's agents, a household's
   `employer`) is a `fact:Link`: `fact:among ex:Household ; fact:of def:employer ;
   fact:weight def:size ; fact:where [ fact:on def:status ; fact:equals "active" ]`, each
@@ -63,14 +71,19 @@ agents or the request. Since `generate` reads nothing else:
    squares summed to 20 km cells), a proxy (adults' age bands for households'), a copy
    (55-64's rate used for 65+), a mismatch (the log of a mean given for a mean of logs).
    A figure the user gives without a source is `# unsourced: the user's`.
-5. **Fewer facts.** A figure earns its line by changing the population. State a group's
+5. **The study's scope, first.** A population is drawn for a question about a study
+   area (a polygon, a list of communes, the area a model's network covers): keep only the
+   agents the question can see, the trips with an end in the area or a crow-fly line
+   through it, and say the rule and its count in the header. A Biarritz-to-Biarritz walk
+   says nothing about Bayonne's old town; a Tarnos-to-Anglet drive crosses it.
+6. **Fewer facts.** A figure earns its line by changing the population. State a group's
    figures only where they place at least N agents differently from the broader figure
    (France's, the industry's) that holds for the groups left unstated, with N and what the
    rest differ by in the header; leave out a figure the others imply.  Never round a
    group's shares: they must sum to 1, or generation fights the rounding.  Facts that
    disagree (census rates implying 65% owners against Filosofi's 59%) cannot all hold:
    keep the direct measure of the column, leave the proxy out, and say which and why.
-6. **Check** that it parses, says what you meant, and generates (headless, from a
+7. **Check** that it parses, says what you meant, and generates (headless, from a
    scratch copy of the file):
    `uv run python -c "from skabm.datasets import generate, read_facts, report; t = open('<path>').read(); print(report(generate(t, {'Household': 1000}), read_facts(t)))"`, one count per class.
 

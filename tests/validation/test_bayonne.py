@@ -16,8 +16,9 @@ from fastrdf import IndexingOptions, Model
 from skabm import template
 from skabm.behaviour import commuter
 from skabm.behaviour.commuter import MODES, pedestrianize, routes
+from skabm.datasets import make_graph
 from skabm.simulation import RDFSimulator
-from skabm.sparql import _PREFIXES
+from skabm.sparql import _PREFIXES, EX_NS
 
 # one morning; routes come from routes(), not from a rule
 RULES = [
@@ -301,3 +302,65 @@ def test_closing_the_centre():
     )
     assert 0.4 < car_after < car_before
     assert after["time"][-1] > base["time"][-1]
+
+
+def test_a_trip_runs_between_its_places_on_its_pair_census_shares():
+    """``trips`` draws each end inside its place (the nearest junction to a place given as
+    a point); ``option_census`` and ``option_share0`` give each option its home-work pair's
+    mode share as drawn, none to a walk out of reach."""
+    deg = (
+        1 / 111_320
+    )  # metres to degrees of longitude at the equator, where the toy sits
+    west = f"POLYGON(({-200 * deg} -0.001, {1200 * deg} -0.001, {1200 * deg} 0.001, {-200 * deg} 0.001, {-200 * deg} -0.001))"
+    facts = f"""@prefix fact: <http://example.net/skabm/fact#> . @prefix def: <urn:fastrdf_default:> .
+@prefix ex: <http://example.net/skabm#> . @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+ex:west a ex:Place ; def:commuters 80.0 ; def:geometry "{west}"^^geo:wktLiteral .
+ex:east a ex:Place ; def:commuters 0.0 ; def:geometry "POINT({4100 * deg} 0)"^^geo:wktLiteral .
+fact:home a fact:Share ; fact:among ex:Commuter ; fact:of def:home ; fact:value "west" ; fact:target 1.0 .
+fact:work a fact:Share ; fact:among ex:Commuter ; fact:of def:work ;
+    fact:at [ fact:value "west" ; fact:target 0.5 ] , [ fact:value "east" ; fact:target 0.5 ] .
+fact:mode a fact:Share ; fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
+    fact:at [ fact:equals "west" ; fact:value 0.0 ; fact:target 0.5 ] , [ fact:equals "west" ; fact:value 3.0 ; fact:target 0.5 ] ,
+            [ fact:equals "east" ; fact:value 0.0 ; fact:target 0.5 ] , [ fact:equals "east" ; fact:value 3.0 ; fact:target 0.5 ] .
+"""
+    world = make_graph(facts, {"Commuter": 40})
+    world.map(
+        template.junction,
+        NODES.with_columns(
+            geometry=pl.format("POINT({} {})", pl.col("x") * deg, pl.col("y") * deg)
+        ),
+    )
+    commuter.trips(world)
+    ends = query(
+        world,
+        "SELECT ?w ?o ?d ?u ?weight WHERE { ?c a ex:Commuter ; def:work ?w ; def:origin ?o ; def:destination ?d ; def:u ?u ; def:weight ?weight }",
+    )
+    assert (
+        ends.height == 40 and ends["weight"].to_list() == [2.0] * 40
+    )  # 80 commuters, 40 drawn
+    assert set(ends["o"].str.extract(r"#(\w+)>$")) <= {"W", "A"}  # inside west
+    east = ends.filter(pl.col("w") == f"<{EX_NS}east>")["d"].str.extract(r"#(\w+)>$")
+    assert set(east) == {"E"}  # the junction nearest east's point
+    # west to east is 3 km at least: out of a 2 km walk's reach
+    sim = RDFSimulator(
+        rules=[commuter.option_census, commuter.option_share0],
+        params={"walk_reach": 2000.0},
+        n_periods=1,
+    )
+    shares = query(
+        sim.fit(world).model_,
+        "SELECT ?w ?m (AVG(?s) AS ?s) WHERE { ?o a ex:Option ; def:mode ?m ; def:share0 ?s ; def:commuter/def:work ?w } GROUP BY ?w ?m",
+    )
+    share = {(w.rsplit("#", 1)[1][:-1], m): s for w, m, s in shares.iter_rows()}
+    assert share == pytest.approx(
+        {
+            ("west", 0.0): 0.5,
+            ("west", 3.0): 0.5,
+            ("west", 1.0): 0.0,
+            ("west", 2.0): 0.0,
+            ("east", 0.0): 1.0,
+            ("east", 3.0): 0.0,
+            ("east", 1.0): 0.0,
+            ("east", 2.0): 0.0,
+        }
+    )

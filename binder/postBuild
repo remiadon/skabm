@@ -1,6 +1,6 @@
 #!/bin/bash
 # skabm with the pages' extra, then every page (a notebook built on skabm.player) executed
-# once: that sets it up without simulating, so whatever it downloads (Bayonne's roads and
+# once: that sets it up without simulating, so whatever it downloads (roads and
 # census data) is in the image and a session doesn't refetch it.  The image is one for
 # every page, so a page whose setup fails (a data server down) is reported and left to
 # fetch when a session opens, rather than failing the others' build; BINDER_STRICT=1
