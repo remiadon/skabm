@@ -18,12 +18,11 @@ so they stay required.
 
 from __future__ import annotations
 
-import polars as pl
 import sympy as sp
 from sympy.stats import Normal
 
 from skabm.behaviour.learning import expect
-from skabm.dsl import Agents, sum_over, total
+from skabm.dsl import Agents, fill, sum_over, total
 
 Firm, Household = Agents("Firm"), Agents("Household")
 Government, ForeignFirm = Agents("Government"), Agents("ForeignFirm")
@@ -171,6 +170,8 @@ def adjusted(employed, target):
 lockdown, mandates = total(Region.lockdown), total(Region.mandates)
 excess = (Industry.demand - Industry.capacity) / Industry.output0
 inperson, fromhome = Industry.inperson, Industry.fromhome
+staff_inperson = sum_over(Person.industry, (1 - Person.wfh) * Person.employed)
+staff_fromhome = sum_over(Person.industry, Person.wfh * Person.employed)
 industry_labour = {
     Industry.inperson: adjusted(
         inperson,
@@ -182,10 +183,8 @@ industry_labour = {
     Industry.fromhome: adjusted(
         fromhome, sp.Min(Industry.fromhome0, fromhome + Industry.fromhome0 * excess)
     ),
-    Industry.staff_inperson: sum_over(
-        Person.industry, (1 - Person.wfh) * Person.employed
-    ),
-    Industry.staff_fromhome: sum_over(Person.industry, Person.wfh * Person.employed),
+    Industry.staff_inperson: staff_inperson,
+    Industry.staff_fromhome: staff_fromhome,
 }
 # Pangallo et al. (2024) Methods eqs. 2-4 (phi_ECO = phi_EPI x phi-tilde) and SI eqs.
 # 26-28 for one cohort: customer-facing demand falls with yesterday's deaths, and a
@@ -227,109 +226,55 @@ industry_production = {
 }
 
 
-def opening_quarter(
-    firms: pl.DataFrame, sectors: pl.DataFrame, inputs: pl.DataFrame
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """*firms* and *sectors* in the opening quarter, wherever the data has none.
-
-    A firm's price is one, and it makes and sells alpha times its size, holding no
-    inventory (Hommes et al. (2025) §3.1).  A sector's price_index is eq. 49 over its
-    firms, and its cost ratios are eq. 43's at those prices.  Its final_demand is what
-    its firms make less what the sectors buy from them, the input-output identity, so
-    each sector's market clears in the opening quarter.  *inputs* are the ``Input``
-    edges, ``buyer``, ``supplier`` and ``share``, by bare sector id.
-    """
-
-    def fill(frame: pl.DataFrame, **columns) -> pl.DataFrame:
-        return frame.with_columns(
-            (pl.coalesce(n, v) if n in frame.columns else v).alias(n)
-            for n, v in columns.items()
-        )
-
-    made = pl.col("alpha") * pl.col("size")
-    firms = fill(firms, price=pl.lit(1.0), output=made, inventory=pl.lit(0.0))
-    firms = fill(firms, supply=pl.col("output"), demand=pl.col("output"))
-    firms = fill(firms, sales=pl.col("output"))
-    value = (pl.col("price") * pl.col("sales")).sum()
-    books = firms.group_by("sector").agg(
-        index=value / pl.col("sales").sum(),
-        value=value,
-        purchases=(pl.col("tech_share") * pl.col("output")).sum(),
-    )
-    sectors = sectors.join(books.rename({"sector": "id"}), on="id", how="left")
-    sectors = fill(sectors, price_index=pl.col("index"))
-    price = sectors.select("id", "price_index")
-    cost = (
-        inputs.join(price.rename({"id": "supplier"}), on="supplier")
-        .group_by("buyer")
-        .agg(bought=(pl.col("share") * pl.col("price_index")).sum())
-    )
-    use = (
-        inputs.join(books.rename({"sector": "buyer"}), on="buyer")
-        .group_by("supplier")
-        .agg(used=(pl.col("share") * pl.col("purchases")).sum())
-    )
-    cpi = sectors.select((pl.col("b_hh") * pl.col("price_index")).sum()).item()
-    capital = sectors.select((pl.col("b_cf") * pl.col("price_index")).sum()).item()
-    sectors = (
-        sectors.join(cost.rename({"buyer": "id"}), on="id", how="left")
-        .join(use.rename({"supplier": "id"}), on="id", how="left")
-        .with_columns(pl.col("bought", "used").fill_null(0.0))
-    )
-    index = pl.col("price_index")
-    sectors = fill(
-        sectors,
-        labour_cost=cpi / index - 1,
-        material_cost=pl.col("bought") / index - 1,
-        capital_cost=capital / index - 1,
-        final_demand=pl.col("value") - index * pl.col("used"),
-    )
-    return firms, sectors.drop("index", "value", "purchases", "bought", "used")
-
-
-def steady_state(
-    flows: pl.DataFrame, industries: pl.DataFrame
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """The ``Industry`` and ``Order`` frames in the steady state the model starts from
-    (Pangallo et al. (2024) SI §3.4.3).
-
-    *flows* are the intermediate flows between the region's industries before the
-    pandemic, ``supplier``, ``buyer`` and ``amount`` (Z); *industries* hold the
-    template's required columns but output0.  Output is all that is demanded, x_0 =
-    sum_l Z_k,l + c + G + f, so demand, capacity and output start equal, and an order's
-    coefficient is A_k,l = Z_k,l / x_l (SI Table 1).
-    """
-    sold = (
-        flows.group_by("supplier")
-        .agg(sold=pl.col("amount").sum())
-        .rename({"supplier": "id"})
-    )
-    x0 = (
-        pl.col("sold")
-        + pl.col("consumption0")
-        + pl.col("government0")
-        + pl.col("other0")
-    )
-    industries = (
-        industries.join(sold, on="id", how="left", maintain_order="left")
-        .with_columns(pl.col("sold").fill_null(0.0))
-        .with_columns(output0=x0)
-        .with_columns(
-            output="output0",
-            demand="output0",
-            capacity="output0",
-            inperson="inperson0",
-            fromhome="fromhome0",
-            consumption="consumption0",
-        )
-        .drop("sold")
-    )
-    orders = flows.join(
-        industries.select(buyer="id", output0="output0"), on="buyer"
-    ).select(
-        id=pl.format("{}-{}", "supplier", "buyer"),
-        supplier="supplier",
-        buyer="buyer",
-        coefficient=pl.col("amount") / pl.col("output0"),
-    )
-    return industries, orders
+# Hommes et al. (2025) §3.1: a firm opens at price one, making alpha times its size,
+# with no inventory, and sells all it makes
+opening_firm = {Firm.price: 1, Firm.output: Firm.alpha * Firm.size, Firm.inventory: 0}
+opening_sales = {
+    Firm.supply: Firm.output,
+    Firm.demand: Firm.output,
+    Firm.sales: Firm.output,
+}
+# Hommes et al. (2025) eq. 32 solved for final demand: what a sector's firms sell less
+# what the sectors buy from them, the input-output identity, so each market clears
+opening_final_demand = {
+    Sector.final_demand: sum_over(Firm.sector, Firm.price * Firm.sales)
+    - Sector.price_index * used
+}
+# the firms and sectors in the opening quarter, wherever the data gives none: §3.1's
+# firms, eq. 49's price indices and eq. 43's cost ratios at those prices
+opening_quarter = [
+    fill(opening_firm),
+    fill(opening_sales),
+    sector_totals,
+    fill(sector_price_index),
+    fill(sector_costs),
+    fill(opening_final_demand),
+]
+# Pangallo et al. (2024) SI §3.4.3: the workforce before the pandemic, the people employed
+# in it in person and from home
+steady_workforce = {
+    Industry.inperson0: staff_inperson,
+    Industry.fromhome0: staff_fromhome,
+}
+# Pangallo et al. (2024) SI §3.4.3: output before the pandemic is all that is demanded,
+# x_0 = sum_l Z_k,l + c + G + f
+steady_output = {
+    Industry.output0: sum_over(Order.supplier, Order.amount)
+    + Industry.consumption0
+    + Industry.government0
+    + Industry.other0
+}
+# Pangallo et al. (2024) SI §3.4.3: demand, capacity and output start at x_0, the
+# workforce and consumption at their pre-pandemic levels
+steady_flows = {
+    Industry.output: Industry.output0,
+    Industry.demand: Industry.output0,
+    Industry.capacity: Industry.output0,
+    Industry.inperson: Industry.inperson0,
+    Industry.fromhome: Industry.fromhome0,
+    Industry.consumption: Industry.consumption0,
+}
+# Pangallo et al. (2024) SI Table 1: an order's coefficient, A_k,l = Z_k,l / x_l
+steady_coefficient = {Order.coefficient: Order.amount / Order.buyer.output0}
+# the industries and orders in the steady state the model starts from
+steady_state = [steady_workforce, steady_output, steady_flows, steady_coefficient]

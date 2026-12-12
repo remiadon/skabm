@@ -82,6 +82,9 @@ SCHEMA: dict[str, dict[str, tuple]] = {}
 KIND: dict[str, str] = {}  # class -> "agent", "feature" or "derived"
 # class -> {field: None, one node per node of the class it links to, or the values it takes}
 KEY: dict[str, dict] = {}
+ZERO: dict[
+    str, tuple
+] = {}  # class -> the stocks that open at zero where the data has none
 MODES = {"car": 0.0, "bus": 1.0, "bike": 2.0, "walk": 3.0}  # def:mode's codes
 
 _XSD = {
@@ -128,6 +131,7 @@ def _agent(
     doc: dict | None = None,
     kind: str = "agent",
     key: dict | None = None,
+    zero: tuple = (),
 ) -> Template:
     """One row of a population to one agent of *klass*.
 
@@ -137,8 +141,11 @@ def _agent(
     any class will do).  ``required`` names become non-optional parameters, which
     is what makes a frame lacking them raise.  *doc* says what each column means;
     with the dtypes it is recorded in ``SCHEMA``, *kind* in ``KIND`` and *key* in ``KEY``.
+    *zero* names the stocks that open at zero where the frame has none, OTTR default
+    values that ``dsl.arrays`` honours too (``ZERO``).
     """
     KIND[klass] = kind
+    ZERO[klass] = zero
     if key:
         KEY[klass] = key
     columns = dict.fromkeys(quantities.split(), pl.Float64) | (columns or {})
@@ -153,6 +160,9 @@ def _agent(
                 Variable(name),
                 optional=name not in required,
                 rdf_type=_rdf_type(dtype),
+                default_value=Literal("0.0", data_type=xsd.double)
+                if name in zero
+                else None,
             )
         )
         value = Variable(name)
@@ -199,7 +209,7 @@ sector = _agent(
     "Sector",
     "price_index b_hh b_cf final_demand purchases demand price_weight output "
     "labour_cost material_cost capital_cost",
-    required=("b_hh", "b_cf", "final_demand"),
+    required=("b_hh", "b_cf"),
     doc={
         "price_index": "producer price index of its good: its firms' prices weighted by "
         "their sales, P_g",
@@ -366,9 +376,6 @@ industry = _agent(
     "government0 other0 consumption0 inperson fromhome staff_inperson staff_fromhome "
     "demand capacity output consumption",
     required=(
-        "output0",
-        "inperson0",
-        "fromhome0",
         "essential",
         "customer_facing",
         "community_weight",
@@ -398,10 +405,11 @@ industry = _agent(
 )
 order = _agent(
     "Order",
-    "coefficient",
+    "amount coefficient",
     {"buyer": Link("Industry"), "supplier": Link("Industry")},
-    required=("coefficient", "buyer", "supplier"),
+    required=("amount", "buyer", "supplier"),
     doc={
+        "amount": "what the buyer bought from the supplier before the pandemic, Z",
         "coefficient": "the supplier's output the buyer uses per unit of its output, A",
         "buyer": "the industry ordering the input",
         "supplier": "the industry making it",
@@ -452,6 +460,7 @@ market = _agent(
         "fitness_chart": "the chartists' discounted past profits",
         "fitness_noise": "the noise traders' discounted past profits",
     },
+    zero=("t", "ret", "momentum", "fitness_fund", "fitness_chart", "fitness_noise"),
 )
 
 day = _agent(
@@ -472,6 +481,16 @@ occupation = _agent(
     "separations openings applications app_norm job_finding "
     "u_spell1 u_spell2 u_spell3 ltu",
     required=("demand_init", "demand_final"),
+    zero=(
+        "separations",
+        "openings",
+        "applications",
+        "app_norm",
+        "job_finding",
+        "u_spell2",
+        "u_spell3",
+        "ltu",
+    ),
     doc={
         "demand_init": "labour demand (employed + vacancies) before any shock",
         "demand_final": "labour demand after the automation shock, d-dagger",

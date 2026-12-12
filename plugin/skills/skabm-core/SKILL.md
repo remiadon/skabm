@@ -10,9 +10,9 @@ skabm's library is behaviours: `skabm/behaviour/<agent>.py`, one module per type
 `learning`). A rule is a SymPy dict named for the mechanism it implements
 (`firm.adaptive_output`, `labour_market.urn_ball_flow`), never after a researcher; the
 comment above it names the source that introduced it in full (`Author (year) eq. n`), and the module's `PARAMETERS` hold
-that source's values. The polars functions that build an agent's opening state by an
-equation of a source sit with its rules (`household.opening_balance`,
-`firm.steady_state`); neighbourhoods and areas are `skabm.space`. A paper is not a
+that source's values. An agent's opening state by an equation of a source is a
+list of rules run once next to its rules (`behaviour.opening(world,
+household.opening_balance)`, `firm.steady_state`); neighbourhoods and areas are `skabm.space`. A paper is not a
 module: its `RULES`, its step built from behaviours in its order, are written in
 `tests/validation/test_<paper>.py` and again on its page, `notebooks/<paper>.ipynb`, which
 loads the paper's data. CANVAS is a worked example: its rules and `firm.opening_quarter`

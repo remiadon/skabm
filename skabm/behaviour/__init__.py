@@ -1,9 +1,10 @@
 """Agent behaviours, one module per type of agent (``firm``, ``household``, ``person``,
 ``labour_market``, ``trader``, ``commuter``, ``bank``, ``macro``) and the expectations
 they share (``learning``).  A rule is named for the mechanism it implements and cites the
-source that introduced it; its ``PARAMETERS`` are that source's values.  The polars
-functions that build an agent's opening state sit with its rules.  A model is a list of
-rules, composed in a paper's validation test and on its page.
+source that introduced it; its ``PARAMETERS`` are that source's values.  An agent's
+opening state by its source's equations is rules too, a list run once (``opening``, or
+``dsl.jax_tick``), next to its rules.  A model is a list of rules, composed in a paper's
+validation test and on its page.
 
 ``defaults()`` merges every module's ``PARAMETERS``, which is what ``RDFSimulator`` lays
 its ``params=`` over; ``citations()`` reads every rule's name and source.
@@ -15,7 +16,7 @@ import pkgutil
 from functools import cache
 from itertools import groupby
 
-from skabm.dsl import is_rule
+from skabm.dsl import is_rule, sparql
 
 
 @cache
@@ -33,6 +34,16 @@ def defaults() -> dict:
         f"a name with two values: {sorted(c for c in cited if names.count(c[0]) > 1)}"
     )
     return dict(cited)
+
+
+def opening(world, rules, **params):
+    """*world* with *rules* run once on it, in order: the opening state a list such as
+    ``household.opening_balance`` gives.  *params* by name, over ``defaults()``;
+    ``dsl.jax_tick(rules)`` runs the same on arrays."""
+    merged = {**defaults(), **params}
+    for rule in rules:
+        world.update(sparql(rule, merged))
+    return world
 
 
 @cache

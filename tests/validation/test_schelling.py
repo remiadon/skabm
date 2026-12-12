@@ -36,14 +36,9 @@ RULES = [
 
 def grid(size: int) -> pl.DataFrame:
     """A size x size Cell population: float coordinates and an id."""
-    return (
-        pl.DataFrame({"x": range(size)})
-        .join(pl.DataFrame({"y": range(size)}), how="cross")
-        .with_columns(
-            pl.format("cell_{}_{}", pl.col("x"), pl.col("y")).alias("id"),
-            pl.col("x").cast(pl.Float64),
-            pl.col("y").cast(pl.Float64),
-        )
+    x, y = pl.int_range(size * size) // size, pl.int_range(size * size) % size
+    return pl.select(
+        id=pl.format("cell_{}_{}", x, y), x=x.cast(pl.Float64), y=y.cast(pl.Float64)
     )
 
 

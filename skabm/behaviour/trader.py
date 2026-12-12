@@ -143,13 +143,7 @@ def trading_days(close: pl.Series) -> pl.DataFrame:
 
 def opening_market(close: pl.Series) -> pl.DataFrame:
     """The Market on its first day: price and fundamental at the first close, as
-    the implementation's market.py opens it, no momentum and no fitness yet."""
-    return pl.DataFrame({"id": ["market"], "price": [float(close[0])]}).with_columns(
-        fundamental="price",
-        t=pl.lit(0.0),
-        ret=pl.lit(0.0),
-        momentum=pl.lit(0.0),
-        fitness_fund=pl.lit(0.0),
-        fitness_chart=pl.lit(0.0),
-        fitness_noise=pl.lit(0.0),
-    )
+    the implementation's market.py opens it; no momentum and no fitness yet
+    (``template.ZERO``)."""
+    price = float(close[0])
+    return pl.DataFrame({"id": ["market"], "price": [price], "fundamental": [price]})

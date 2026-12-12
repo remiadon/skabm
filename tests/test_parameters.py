@@ -7,6 +7,7 @@ from fastrdf import Model
 from worlds import POLEDNA
 
 from skabm import template
+from skabm.behaviour import opening
 from skabm.behaviour.household import opening_balance
 from skabm.calibration import noise_floor, simulator_model
 
@@ -32,9 +33,8 @@ CAL_HH = pl.DataFrame(
 def cal_world() -> Model:
     world = Model()
     world.map(template.firm, CAL_FIRMS)
-    households = opening_balance(CAL_HH, CAL_FIRMS, total_deposits=4.0e5)
-    world.map(template.household, households)
-    return world
+    world.map(template.household, CAL_HH)
+    return opening(world, opening_balance, total_deposits=4.0e5)
 
 
 @pytest.fixture

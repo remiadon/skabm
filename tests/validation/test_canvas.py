@@ -14,10 +14,10 @@ import polars as pl
 import pytest
 from worlds import world
 
-from skabm.behaviour import defaults, firm, macro
+from skabm.behaviour import defaults, firm, macro, opening
 from skabm.behaviour.learning import sac
 from skabm.dsl import arrays, jax_tick, sparql
-from skabm.simulation import RDFSimulator
+from skabm.simulation import RDFSimulator, _extract
 
 jax.config.update("jax_enable_x64", True)
 
@@ -81,11 +81,22 @@ MIXED = firms(
 )
 
 
+def opened(firm_frame, sectors, inputs, **more):
+    """The world of *firm_frame*, *sectors* and *inputs* in its opening quarter."""
+    graph = world(Firm=firm_frame, Sector=sectors, Input=inputs, **more)
+    return opening(graph, firm.opening_quarter)
+
+
+def agents(graph, klass: str) -> pl.DataFrame:
+    """Every agent of *klass* in *graph*, by bare id."""
+    state = _extract(graph).filter(pl.col("class") == klass)
+    return state.with_columns(id=pl.col("agent").str.extract(r"#(.*)>$")).sort("id")
+
+
 def run(firm_frame, sectors, inputs, rules=WITHOUT_TAYLOR, ticks=1, **params):
     """Every agent after each tick, from *firm_frame* in its opening quarter."""
-    firm_frame, sectors = firm.opening_quarter(firm_frame, sectors, inputs)
     sim = RDFSimulator(rules=rules, params=params, n_periods=ticks)
-    graph = world(Firm=firm_frame, Sector=sectors, Input=inputs)
+    graph = opened(firm_frame, sectors, inputs)
     return pl.concat(sim.fit_iter(graph), how="diagonal").with_columns(
         id=pl.col("agent").str.extract(r"#(.*)>$")
     )
@@ -157,7 +168,7 @@ def test_table_3s_weights_price_the_opening_basket_at_one():
     none = pl.DataFrame(
         schema={"buyer": pl.String, "supplier": pl.String, "share": float}
     )
-    _, sectors = firm.opening_quarter(opening, sectors, none)
+    sectors = agents(opened(opening, sectors, none), "Sector")
     assert sectors["labour_cost"].to_list() == pytest.approx([0.0] * 19, abs=1e-4)
     assert sectors["capital_cost"].to_list() == pytest.approx([0.0] * 19, abs=1e-12)
 
@@ -172,10 +183,13 @@ def test_the_opening_quarter_clears_every_sector():
     its firms make, so its first quarter's demand is its opening sales' value, and data
     it already has is kept."""
     kept = NETWORK.with_columns(final_demand=pl.Series([None, 7.0]))
-    opening, sectors = firm.opening_quarter(MIXED, kept, EDGES)
-    assert sectors.filter(pl.col("id") == "b")["final_demand"].item() == 7.0
+    assert agents(opened(MIXED, kept, EDGES), "Sector")["final_demand"][1] == 7.0
     first = run(MIXED, NETWORK, EDGES).filter(pl.col("class") == "Sector").sort("id")
-    made = opening.group_by("sector").agg((pl.col("price") * pl.col("output")).sum())
+    made = (
+        agents(opened(MIXED, NETWORK, EDGES), "Firm")
+        .group_by("sector")
+        .agg((pl.col("price") * pl.col("output")).sum())
+    )
     assert first["demand"].to_list() == pytest.approx(
         made.sort("sector")["price"].to_list()
     )
@@ -185,16 +199,17 @@ def test_sparql_and_jax_agree_on_canvas():
     """Every rule, the Taylor rule included, and the SAC learners, six quarters on the
     graph and in JAX from the same opening frames."""
     ticks = 6
-    opening, sectors = firm.opening_quarter(MIXED, NETWORK, EDGES)
     sim = RDFSimulator(rules=CANVAS, params=TAYLOR, n_periods=ticks)
-    graph = world(Firm=opening, Sector=sectors, Input=EDGES, CentralBank=BANK)
-    *_, last = sim.fit_iter(graph)
+    *_, last = sim.fit_iter(opened(MIXED, NETWORK, EDGES, CentralBank=BANK))
     last = last.with_columns(id=pl.col("agent").str.extract(r"#(.*)>$"))
 
-    frames = {"Firm": opening, "Sector": sectors, "Input": EDGES, "CentralBank": BANK}
+    frames = {"Firm": MIXED, "Sector": NETWORK, "Input": EDGES, "CentralBank": BANK}
     learners = [sac(*signal) for signal in sorted(sim._consumed)]
-    state = arrays(frames, [*CANVAS, *learners])
+    state = arrays(frames, [*firm.opening_quarter, *CANVAS, *learners])
     params = {**defaults(), **TAYLOR}
+    state = jax_tick(firm.opening_quarter)(
+        state, params
+    )  # the same opening as SPARQL's
     learn, quarter = jax_tick(learners), jax_tick(CANVAS)
     state = learn(state, params)
     for _ in range(ticks):

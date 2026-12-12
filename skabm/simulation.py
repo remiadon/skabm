@@ -10,7 +10,8 @@ advanced in place.  How the agents got into it — ``skabm.template`` and
     RDFSimulator(rules, params=params, n_periods=12).fit(world)
 
 The world is the opening state, starting values included: what happens before the first
-step is data (``household.opening_balance``, ``household.ownership``), not a rule.
+step is data (``household.ownership``), or rules run once on the world before it is
+given (``behaviour.opening(world, household.opening_balance)``).
 
 ``fit_iter`` yields every agent's state after each tick, one frame with ``t`` and
 ``class`` columns: a run is ``pl.concat(sim.fit_iter(world))``, and a macro quantity is

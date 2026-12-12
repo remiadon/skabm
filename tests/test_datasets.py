@@ -105,7 +105,11 @@ def test_a_link_names_agents_of_its_template_class_in_proportion_to_their_weight
     work = (
         households.group_by("employer", "status")
         .len()
-        .join(firms, left_on="employer", right_on="id", how="left")
+        .with_columns(
+            size=pl.col("employer").replace_strict(
+                firms["id"], firms["size"], default=None
+            )
+        )
     )
     assert (
         work.filter(pl.col("status") == "active")

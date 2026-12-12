@@ -166,7 +166,9 @@ def test_a_sum_in_a_condition_stays_a_sum():
     world.update(sparql({Trader.demand: crowd}))
     got = world.query(_PREFIXES + "SELECT ?t ?d WHERE { ?t def:demand ?d }")
     want = (
-        around.join(traders.select(neighbor="id", s="strategy"), on="neighbor")
+        around.with_columns(
+            s=pl.col("neighbor").replace_strict(traders["id"], traders["strategy"])
+        )
         .group_by("id")
         .agg(d=((pl.col("s") == 0).sum() > 3).cast(pl.Float64))
     )
@@ -287,22 +289,24 @@ def test_every_node_prints_the_same_value_in_both_backends():
 def test_the_poledna_quarter_runs_in_jax_too(poledna_params):
     """Poledna's quarter and SAC learners, stepped in JAX from the same frames,
     lands where the SPARQL simulator does."""
-    from test_simulation import CENTRAL_BANK, FIRMS, HOUSEHOLDS, OVERRIDES
-    from worlds import POLEDNA, world
+    from test_simulation import CENTRAL_BANK, FIRMS, HOUSEHOLDS, OVERRIDES, economy
+    from worlds import POLEDNA
 
+    from skabm.behaviour.household import opening_balance
     from skabm.behaviour.learning import sac
     from skabm.simulation import RDFSimulator
 
     params, ticks = {**poledna_params, **OVERRIDES}, 6
     sim = RDFSimulator(POLEDNA, params=params, n_periods=ticks)
     *_, last = sim.fit_iter(
-        world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
     )
     sparql = last.with_columns(id=pl.col("agent").str.extract(r"#(.*)>$"))
 
     frames = {"Firm": FIRMS, "Household": HOUSEHOLDS, "CentralBank": CENTRAL_BANK}
     learners = [sac(*signal) for signal in sorted(sim._consumed)]
-    state = arrays(frames, [*POLEDNA, *learners])
+    state = arrays(frames, [*opening_balance, *POLEDNA, *learners])
+    state = jax_tick(opening_balance)(state, params)  # the same opening as SPARQL's
     key = jax.random.key(0)  # the draws are there, scaled by a zero sigma
     learn, quarter = jax_tick(learners), jax_tick(POLEDNA)
     state = learn(state, params)  # the opening state is observed, as in SPARQL

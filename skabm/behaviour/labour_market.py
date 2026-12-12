@@ -157,8 +157,9 @@ def occupations(
 
     Takes ``id`` / ``employment`` (the paper uses BLS occupational employment)
     and fills in the rest of the state a cold fit needs: an initial unemployed
-    pool and vacancy stock, the flow accumulators at zero, and both demand
-    levels at the initial realised demand — which is a *no-shock* scenario.
+    pool and vacancy stock, and both demand levels at the initial realised demand —
+    which is a *no-shock* scenario.  The flow accumulators open at zero
+    (``template.ZERO``).
 
     The whole initial unemployed pool is seeded into the *shortest* duration
     cohort, so the duration stages sum to ``unemployment`` from t=0 and stay
@@ -177,14 +178,6 @@ def occupations(
             demand_init=e + pl.col("vacancies"),
             demand_final=e + pl.col("vacancies"),
             target_demand=e + pl.col("vacancies"),
-            separations=pl.lit(0.0),
-            openings=pl.lit(0.0),
-            applications=pl.lit(0.0),
-            app_norm=pl.lit(0.0),
-            job_finding=pl.lit(0.0),
             u_spell1=pl.col("unemployment"),
-            u_spell2=pl.lit(0.0),
-            u_spell3=pl.lit(0.0),
-            ltu=pl.lit(0.0),
         )
     )

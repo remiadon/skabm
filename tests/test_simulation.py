@@ -18,10 +18,10 @@ from sklearn.base import clone
 from worlds import POLEDNA, world
 
 from skabm import template
-from skabm.behaviour import firm, household
+from skabm.behaviour import firm, household, opening
 from skabm.behaviour.firm import Firm
 from skabm.behaviour.household import opening_balance, ownership
-from skabm.simulation import RDFSimulator
+from skabm.simulation import RDFSimulator, _extract
 from skabm.sparql import _PREFIXES, DEF_NS, EX_NS
 
 _PREFIX = f"PREFIX def:<{DEF_NS}> PREFIX ex:<http://example.net/skabm#>"
@@ -47,7 +47,7 @@ FIRMS = pl.DataFrame(
         "liquidity": [10.0, 10.0],
     }
 )
-RAW_HOUSEHOLDS = pl.DataFrame(
+HOUSEHOLDS = pl.DataFrame(
     {
         "id": [f"hh_{i}" for i in range(3)],  # all bare local names
         "employer": ["firm_0", None, None],  # worker; resolves to the firm
@@ -76,9 +76,12 @@ OVERRIDES = {
     "xi_pi": 0.5,
     "xi_gamma": 0.5,
 }
-HOUSEHOLDS = opening_balance(
-    RAW_HOUSEHOLDS, FIRMS, **OVERRIDES
-)  # the opening income and wealth
+
+
+def economy(**populations) -> Model:
+    """A fresh world of *populations*, the households opened by
+    ``household.opening_balance``: eq. 49's income and their share of the deposits."""
+    return opening(world(**populations), opening_balance, **OVERRIDES)
 
 
 # Expectations are learned, not parameterised, so nothing makes output move on
@@ -108,7 +111,9 @@ def test_fit_iter_yields_every_agent_per_tick(shocked):
     sim = RDFSimulator(POLEDNA, params=shocked, n_periods=4)
 
     run = pl.concat(
-        sim.fit_iter(world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK))
+        sim.fit_iter(
+            economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+        )
     )
     # every agent after every tick, with its class
     agents = FIRMS.height + HOUSEHOLDS.height + CENTRAL_BANK.height
@@ -123,7 +128,7 @@ def test_fit_iter_yields_every_agent_per_tick(shocked):
 
 def test_warm_start_continues_the_world(shocked):
     sim = RDFSimulator(POLEDNA, params=shocked, n_periods=2).fit(
-        world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
     )
     gdp_after_cold = gdp(
         sim.model_.query(
@@ -152,6 +157,7 @@ def test_fit_takes_a_model_someone_else_built(params):
     world = Model()
     world.map(template.firm, FIRMS)
     world.map(template.household, HOUSEHOLDS)
+    opening(world, opening_balance, **OVERRIDES)
     world.update(
         f"{_PREFIX} DELETE {{ ?f def:price ?p }} INSERT {{ ?f def:price 3e0 }} "
         "WHERE { ?f a ex:Firm ; def:price ?p }"
@@ -170,7 +176,7 @@ def test_fit_takes_a_model_someone_else_built(params):
 def test_warm_start_takes_the_model_to_continue(params):
     """The replacement for assigning ``model_`` and flipping the flag."""
     cold = RDFSimulator(POLEDNA, params=params, n_periods=2).fit(
-        world(Firm=FIRMS, Household=HOUSEHOLDS)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS)
     )
     owners = cold.model_.query(f"{_PREFIX} SELECT ?h WHERE {{ ?h def:owns ?f }}").height
 
@@ -211,7 +217,7 @@ def test_unreferenced_population_warns(params):
     ghosts = pl.DataFrame({"id": ["ghost_0"], "x": [1.0]})
     with pytest.warns(UserWarning, match="Ghost"):
         sim.fit(
-            world(
+            economy(
                 Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK, Ghost=ghosts
             )
         )
@@ -219,7 +225,7 @@ def test_unreferenced_population_warns(params):
 
 def test_upserts_do_not_duplicate_state(params):
     sim = RDFSimulator(POLEDNA, params=params, n_periods=3).fit(
-        world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
     )
 
     m = sim.model_
@@ -247,7 +253,7 @@ def test_production_respects_labor_capacity():
 def test_income_by_activity_status(poledna_params):
     # Poledna eq. 49 with Table 2's own θ^UB and θ^DIV
     sim = RDFSimulator(POLEDNA, params=poledna_params, n_periods=1).fit(
-        world(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
     )
 
     income = {
@@ -382,7 +388,7 @@ def test_the_world_and_the_sidecar_stay_separate(params):
     world, so the simulation graph stays portable.
     """
     sim = RDFSimulator(POLEDNA, params=params, n_periods=1).fit(
-        world(Firm=FIRMS, Household=HOUSEHOLDS)
+        economy(Firm=FIRMS, Household=HOUSEHOLDS)
     )
 
     predicates = sim.model_.query(f"{_PREFIX} SELECT ?p WHERE {{ ?s ?p ?o }}")["p"]
@@ -400,7 +406,7 @@ def test_a_tick_yields_every_field(params):
     """A tick's frame is every field the graph holds, none named by hand: the state the
     rules write and the structure the data carries."""
     sim = RDFSimulator(POLEDNA, params=params, n_periods=1)
-    (frame,) = sim.fit_iter(world(Firm=FIRMS, Household=HOUSEHOLDS))
+    (frame,) = sim.fit_iter(economy(Firm=FIRMS, Household=HOUSEHOLDS))
     columns = set(frame.columns)
     assert {"output", "price", "wealth"} <= columns  # state, written by the rules
     assert {"alpha", "size", "psi"} <= columns  # structure, carried by the data
@@ -409,16 +415,18 @@ def test_a_tick_yields_every_field(params):
 def test_starting_values_fill_in_rather_than_pile_on():
     """``household.opening_balance`` keeps what the data carries and fills in the rest: eq. 49
     for income, the deposits shared in proportion to it for wealth (Section 5.2)."""
-    carried = RAW_HOUSEHOLDS.with_columns(income=pl.lit(3.0), wealth=pl.lit(7.0))
-    kept = opening_balance(carried, FIRMS, **OVERRIDES)
-    assert (
-        kept["income"].to_list() == [3.0] * 3 and kept["wealth"].to_list() == [7.0] * 3
-    )
-    filled = opening_balance(RAW_HOUSEHOLDS, FIRMS, **OVERRIDES)
+
+    def households(frame):
+        state = _extract(economy(Firm=FIRMS, Household=frame))
+        return state.filter(pl.col("class") == "Household").sort("agent")
+
+    kept = households(HOUSEHOLDS.with_columns(income=pl.lit(3.0), wealth=pl.lit(7.0)))
+    assert kept["income"].to_list() == [3.0] * 3
+    assert kept["wealth"].to_list() == [7.0] * 3
+    filled = households(HOUSEHOLDS)
     # worker: the wage; investor in a loss-maker: nothing; unemployed: the benefit
     assert filled["income"].to_list() == pytest.approx([30.0, 0.0, 0.4 * 35.0])
     assert filled["wealth"].sum() == pytest.approx(OVERRIDES["total_deposits"])
-    assert filled.columns == [*RAW_HOUSEHOLDS.columns, "income", "wealth"]
 
 
 def test_derivations_are_inferred_each_tick_in_the_order_their_reads_need():

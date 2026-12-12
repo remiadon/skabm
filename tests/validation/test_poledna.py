@@ -14,7 +14,6 @@ from __future__ import annotations
 from worlds import POLEDNA
 
 from skabm.behaviour import defaults
-from skabm.behaviour.household import TOTAL_DEPOSITS
 from skabm.dsl import _Rule
 
 
@@ -24,4 +23,4 @@ def test_default_rules_carry_the_cited_values(poledna_params):
     read = set().union(*(_Rule(r).parameters() for r in POLEDNA))
     assert read | {"total_deposits"} == set(poledna_params)
     assert {k: defaults()[k] for k in read} == {k: poledna_params[k] for k in read}
-    assert poledna_params["total_deposits"] == TOTAL_DEPOSITS
+    assert poledna_params["total_deposits"] == defaults()["total_deposits"]

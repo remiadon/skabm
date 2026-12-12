@@ -70,35 +70,29 @@ FLOWS = pl.DataFrame(
 
 def frames(**people) -> dict:
     persons, places = person.contact_population(PEOPLE, **people)
-    staff = (
-        PEOPLE.drop_nulls("industry")
-        .group_by(id="industry")
-        .agg(
-            inperson0=(1 - pl.col("wfh")).sum().cast(pl.Float64),
-            fromhome0=pl.col("wfh").sum().cast(pl.Float64),
-        )
-    )
-    industries, orders = firm.steady_state(
-        FLOWS,
-        pl.DataFrame(
-            {
-                "id": ["a", "b"],
-                "essential": [0.4, 1.0],
-                "customer_facing": [1.0, 0.0],
-                "community_weight": [30.0, 5.0],
-                "consumption0": [6.0, 4.0],
-                "government0": [1.0, 2.0],
-                "other0": [2.0, 1.0],
-            }
-        ).join(staff, on="id", maintain_order="left"),
+    industries = pl.DataFrame(
+        {
+            "id": ["a", "b"],
+            "essential": [0.4, 1.0],
+            "customer_facing": [1.0, 0.0],
+            "community_weight": [30.0, 5.0],
+            "consumption0": [6.0, 4.0],
+            "government0": [1.0, 2.0],
+            "other0": [2.0, 1.0],
+        }
     )
     return {
         "Region": REGION,
         "Industry": industries,
-        "Order": orders,
+        "Order": FLOWS.with_columns(id=pl.format("{}-{}", "supplier", "buyer")),
         "Person": persons,
         "Place": places,
     }
+
+
+def opened(start: dict) -> dict:
+    """*start* as arrays, the economy in its steady state (SI §3.4.3)."""
+    return jax_tick(firm.steady_state)(arrays(start, [*firm.steady_state, *RULES]))
 
 
 def params(**overrides) -> dict:
@@ -115,7 +109,7 @@ def jax_run(state: dict, ticks: int, **overrides) -> list[dict]:
 
 def consumption(deaths: float, **overrides) -> np.ndarray:
     """Industry consumption after one production rule, at *deaths* yesterday."""
-    state = arrays(frames(latent=0), RULES)
+    state = opened(frames(latent=0))
     state["Region"]["deaths"] = state["Region"]["deaths"].at[0].set(deaths)
     out = jax_tick([firm.industry_production])(state, params(**overrides))
     return np.asarray(out["Industry"]["consumption"])
@@ -124,8 +118,8 @@ def consumption(deaths: float, **overrides) -> np.ndarray:
 def test_the_economy_starts_in_its_steady_state():
     """SI footnote 2: with demand at initial capacity, labour demand (eqs. 19-20) is
     initial employment, so without shocks nothing moves."""
-    start = frames(latent=0)
-    *_, last = jax_run(arrays(start, RULES), 3, lockdown_start=NEVER)
+    start = opened(frames(latent=0))
+    *_, last = jax_run(start, 3, lockdown_start=NEVER)
     industries = start["Industry"]
     for field, initial in (
         ("output", "output0"),
@@ -134,7 +128,7 @@ def test_the_economy_starts_in_its_steady_state():
         ("fromhome", "fromhome0"),
     ):
         assert np.asarray(last["Industry"][field]) == pytest.approx(
-            industries[initial].to_numpy()
+            np.asarray(industries[initial])
         ), field
     assert np.asarray(last["Person"]["employed"]).tolist() == [1.0, 0.0] * 6
 
@@ -198,9 +192,7 @@ def test_exposure_is_the_pairwise_contact_sum():
         state=pl.Series([3.0, 0, 0, 2, 0, 4, 0, 0, 3, 0, 0, 0])
     )
     p = params(fear_infection=0.0)
-    out = jax_tick([person.place_contacts, person.exposure])(arrays(start, RULES), p)[
-        "Person"
-    ]
+    out = jax_tick([person.place_contacts, person.exposure])(opened(start), p)["Person"]
     persons = start["Person"]
     weight = dict(zip(start["Place"]["id"], start["Place"]["weight"]))
     pulls = {2.0: before_symptoms(p), 3.0: 1.0, 4.0: p["asymptomatic_infectiousness"]}
@@ -227,7 +219,7 @@ def test_an_epidemic_runs_its_course_and_reports_its_deaths():
     the region counts the deaths reported."""
     start = frames(latent=6)
     start["Person"] = start["Person"].with_columns(fatality=pl.lit(1.0))
-    states = jax_run(arrays(start, RULES), 60, transmissibility=2.0)
+    states = jax_run(opened(start), 60, transmissibility=2.0)
     path = np.stack([np.asarray(s["Person"]["state"]) for s in states])
     assert (np.diff(path, axis=0) >= 0).all()
     reported = (path == person.REPORTED).sum(axis=1)
@@ -239,7 +231,7 @@ def test_an_epidemic_runs_its_course_and_reports_its_deaths():
 def test_the_lockdown_closes_and_reopens_on_the_paper_dates():
     """Methods, Timeline: closures from 16 March to 15 May 2020, schools and work from
     home from 16 March on, counted from 12 February."""
-    states = jax_run(arrays(frames(latent=0), RULES), 100)
+    states = jax_run(opened(frames(latent=0)), 100)
     day = {int(s["Region"]["t"][0]): s["Region"] for s in states}
     assert float(day[32]["lockdown"][0]) == 0 and float(day[33]["lockdown"][0]) == 1
     assert float(day[92]["lockdown"][0]) == 1 and float(day[93]["lockdown"][0]) == 0

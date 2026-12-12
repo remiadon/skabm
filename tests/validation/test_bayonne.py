@@ -254,14 +254,19 @@ def test_census_shares_hold_while_anchored():
 
 def series(frames) -> pl.DataFrame:
     """Kilometres driven in the areas, and the commuters' car share and trip time, per
-    tick: their routes' by load."""
-    load = pl.when(pl.col("class") == "Route").then(pl.col("load"))
+    tick: the share their routes' choice probabilities give, the time their loads give.
+    The share drawn is ±0.04 a day among 120 commuters, as large as a closure's effect."""
+    route = pl.col("class") == "Route"
+    load, prob = (
+        pl.when(route).then(pl.col("load")),
+        pl.when(route).then(pl.col("prob")),
+    )
     return (
         pl.concat(frames)
         .group_by("t", maintain_order=True)
         .agg(
             vkt=pl.col("vkt").sum(),
-            car=(load * (pl.col("mode") == 0)).sum() / load.sum(),
+            car=(prob * (pl.col("mode") == 0)).sum() / prob.sum(),
             time=(load * pl.col("time")).sum() / load.sum(),
         )
     )

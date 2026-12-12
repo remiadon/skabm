@@ -22,24 +22,23 @@ from skabm.sparql import _PREFIXES
 def moore_neighbors(agents: pl.DataFrame, torus: bool = False) -> pl.DataFrame:
     """``(id, neighbor)``: the up to eight *agents* one step away in ``x``, ``y`` or both,
     a Moore neighbourhood, bounded by the lattice's edges or, if *torus*, wrapped around
-    them."""
-    size = agents["x"].max() + 1
-    steps = (
-        pl.DataFrame({"dx": [-1.0, 0.0, 1.0]})
-        .join(pl.DataFrame({"dy": [-1.0, 0.0, 1.0]}), how="cross")
-        .filter((pl.col("dx") != 0) | (pl.col("dy") != 0))
-    )
+    them.  *agents* fill a square lattice, one per cell."""
+    size = int(agents["x"].max()) + 1
+    ids = agents.sort("x", "y")["id"]  # cell (x, y) is row x * size + y
+    assert ids.len() == size * size, "moore_neighbors takes a full square lattice"
 
-    def step(axis: str) -> pl.Expr:
-        moved = pl.col(axis) + pl.col(f"d{axis}")
-        return moved % size if torus else moved
+    def moved(axis: str, step: int) -> pl.Expr:
+        to = pl.col(axis).cast(pl.Int64) + step
+        return to % size if torus else to
 
-    return (
-        agents.select("id", "x", "y")
-        .join(steps, how="cross")
-        .select("id", x=step("x"), y=step("y"))
-        .join(agents.select(neighbor="id", x="x", y="y"), on=["x", "y"])
-        .select("id", "neighbor")
+    return pl.concat(
+        agents.select("id", x=moved("x", dx), y=moved("y", dy))
+        .filter(
+            pl.col("x").is_between(0, size - 1) & pl.col("y").is_between(0, size - 1)
+        )
+        .select("id", neighbor=pl.lit(ids).gather(pl.col("x") * size + pl.col("y")))
+        for dx, dy in itertools.product((-1, 0, 1), repeat=2)
+        if dx or dy
     )
 
 

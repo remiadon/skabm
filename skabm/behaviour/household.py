@@ -10,16 +10,16 @@ from __future__ import annotations
 import polars as pl
 import sympy as sp
 
-from skabm.behaviour import defaults
 from skabm.behaviour.learning import expect
-from skabm.dsl import Agents, coalesce, mean
+from skabm.dsl import Agents, coalesce, fill, mean, total
 
 Household, Firm = Agents("Household"), Agents("Firm")
 dividend_ratio, benefit_replacement = sp.symbols("dividend_ratio benefit_replacement")
-vat_rate = sp.Symbol("vat_rate")
+vat_rate, total_deposits = sp.symbols("vat_rate total_deposits")
 
 PARAMETERS = {
     benefit_replacement: 0.3586,  # θ^UB, Poledna et al. (2023) Table 2
+    total_deposits: 222_933.2e6,  # D^H, Poledna et al. (2023) Table 2; rescale to the population
 }
 
 # Poledna et al. (2023) eq. 49
@@ -39,9 +39,13 @@ spent = (
 propensity_consumption = {Household.wealth: Household.wealth + Household.income - spent}
 
 
-TOTAL_DEPOSITS = (
-    222_933.2e6  # D^H, Poledna et al. (2023) Table 2; rescale to the population
-)
+# Poledna et al. (2023) §5.2: the households' deposits, shared in proportion to income
+opening_wealth = {
+    Household.wealth: total_deposits * Household.income / total(Household.income)
+}
+# the households' opening balance where the data gives none: eq. 49 on the opening firms,
+# then the deposits
+opening_balance = [fill(income_by_status), fill(opening_wealth)]
 
 
 def ownership(
@@ -67,51 +71,3 @@ def ownership(
             pairs.setdefault(i, owned)
     assigned = pl.Series([pairs.get(i) for i in range(rows)], dtype=pl.String)
     return households.with_columns(owns=pl.coalesce("owns", assigned))
-
-
-def opening_balance(
-    households: pl.DataFrame, firms: pl.DataFrame, **params
-) -> pl.DataFrame:
-    """*households* with a starting income and wealth wherever the data has none.
-
-    Income is Poledna et al. (2023) eq. 49 on the opening firms, as ``income_by_status`` computes it each step: the
-    employer's wage, else the dividend on the owned firm's profit, else the benefit.
-    Wealth is ``total_deposits`` shared in proportion to income (Section 5.2).  *params*
-    are the simulator's, by name; the rest come from ``behaviour.defaults()``.
-    """
-    p = {"total_deposits": TOTAL_DEPOSITS, **defaults()}
-    p |= params
-    frame = households
-    for column in ("employer", "owns", "income", "wealth"):
-        if column not in frame.columns:
-            frame = frame.with_columns(
-                pl.lit(
-                    None, pl.Float64 if column in ("income", "wealth") else pl.String
-                ).alias(column)
-            )
-
-    def column(name):  # a firm field the data may not carry, missing like a gap
-        return pl.col(name) if name in firms.columns else pl.lit(None, pl.Float64)
-
-    frame = frame.join(
-        firms.select("id", _wage=column("w_bar")).rename({"id": "employer"}),
-        on="employer",
-        how="left",
-    ).join(
-        firms.select("id", _profit=column("profit")).rename({"id": "owns"}),
-        on="owns",
-        how="left",
-    )
-    paid = pl.when(pl.col("_profit").is_not_null()).then(
-        p["dividend_ratio"] * pl.max_horizontal("_profit", 0.0)
-    )
-    benefit = p["benefit_replacement"] * firms.select(column("w_bar").mean()).item()
-    frame = frame.with_columns(
-        income=pl.coalesce("income", "_wage", paid, pl.lit(benefit))
-    ).with_columns(
-        wealth=pl.coalesce(
-            "wealth", p["total_deposits"] * pl.col("income") / pl.col("income").sum()
-        )
-    )
-    added = [c for c in ("employer", "owns") if c not in households.columns]
-    return frame.drop("_wage", "_profit", *added)

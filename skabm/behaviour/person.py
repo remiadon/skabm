@@ -251,15 +251,17 @@ def contact_population(
     ponytail: tract and county-industry pools stand in for the mobility data; a public
     source of where New Yorkers meet and work would replace them.
     """
+    place = {
+        "home": pl.format("home:{}", "household"),
+        "school": pl.when(pl.col("age") < 18).then(pl.format("school:{}", "tract")),
+        "community": pl.format("community:{}", "tract"),
+        "work": pl.when(pl.col("worker") == 1).then(
+            pl.format("work:{}:{}", "county", "industry")
+        ),
+    }
     layers = {
-        "home": people.select("id", place=pl.format("home:{}", "household")),
-        "school": people.filter(pl.col("age") < 18).select(
-            "id", place=pl.format("school:{}", "tract")
-        ),
-        "community": people.select("id", place=pl.format("community:{}", "tract")),
-        "work": people.filter(pl.col("worker") == 1).select(
-            "id", place=pl.format("work:{}:{}", "county", "industry")
-        ),
+        name: people.select("id", place=at).drop_nulls("place")
+        for name, at in place.items()
     }
     others = pl.len().over("place") - 1
     each = {"home": 1 / others, "school": 1 / others}  # eqs. 17-18; else 1 per pair
@@ -273,7 +275,6 @@ def contact_population(
             for name, frame in layers.items()
         ]
     )
-    links = members.pivot("layer", index="id", values="place")
     places = (
         members.group_by("place").agg(pl.col("weight").first()).rename({"place": "id"})
     )
@@ -291,5 +292,6 @@ def contact_population(
         state=pl.when(pl.col("id").is_in(sick.implode()))
         .then(float(LATENT))
         .otherwise(float(SUSCEPTIBLE)),
-    ).join(links, on="id", how="left", maintain_order="left")
+        **place,
+    )
     return persons, places.with_columns(mass=pl.lit(0.0))

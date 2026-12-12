@@ -57,7 +57,7 @@ from sympy.stats.crv_types import NormalDistribution, UniformDistribution
 from sympy.stats.rv import RandomSymbol
 
 from skabm.sparql import _PREFIXES, EX_NS
-from skabm.template import KIND, SCHEMA, Link
+from skabm.template import KIND, SCHEMA, ZERO, Link
 
 
 class DSLError(ValueError):
@@ -924,6 +924,12 @@ def construct(rule: dict, params: dict | None = None) -> str:
     return _Sparql(_Rule(rule).check(params), params, construct=True).text
 
 
+def fill(rule: dict) -> dict:
+    """*rule*, writing each field only where it has no value yet: an opening state that
+    keeps what the data gives (``household.opening_balance``)."""
+    return {field: coalesce(field, value) for field, value in rule.items()}
+
+
 def derived(rule: dict) -> bool:
     """Whether *rule* is a derivation (``_Rule.derived``), not an upsert."""
     return _Rule(rule).derived()
@@ -1042,8 +1048,9 @@ def arrays(frames: dict, rules=()) -> dict:
     Float columns become arrays; a link column the template types (``template.Link``)
     becomes row indices into its target's frame, in that frame's order.  Anything
     else (strings, untyped links) is left behind, since no expression can read it.
-    Every field *rules* write that the frames lack is added as NaN, so the first tick
-    changes no structure.
+    A stock the template opens at zero (``template.ZERO``) is zero where the frame has
+    none.  Every other field *rules* write that the frames lack is added as NaN, so the
+    first tick changes no structure.
     """
     import jax.numpy as jnp
     import polars as pl
@@ -1052,6 +1059,10 @@ def arrays(frames: dict, rules=()) -> dict:
     state = {}
     for klass, df in frames.items():
         state[klass] = {}
+        df = df.with_columns(
+            pl.col(n).fill_null(0.0) if n in df.columns else pl.lit(0.0).alias(n)
+            for n in ZERO.get(klass, ())
+        )
         for name, dtype in df.schema.items():
             kind = SCHEMA.get(klass, {}).get(name, (None,))[0]
             if isinstance(kind, Link) and kind:  # -1 where the link is missing
