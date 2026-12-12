@@ -12,7 +12,6 @@ parameter search ([calibration](calibration/README.md)).
 | `simulation` | `RDFSimulator`: `fit`/`fit_iter` over rule dicts compiled to SPARQL |
 | `datasets` | `make_graph(facts, n_agents)`: a population drawn from published facts, as a world |
 | `shacl_repair` | The facts vocabulary, the SHACL shapes that check it, and the fewest moves that make a graph meet it |
-| `calibration` | `simulator_model` and `noise_floor`: the behavioural parameters fitted to macro series with black-it |
 
 ## Design, in scikit-learn vocabulary
 

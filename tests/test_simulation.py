@@ -223,17 +223,23 @@ def test_unreferenced_population_warns(params):
         )
 
 
-def test_upserts_do_not_duplicate_state(params):
-    sim = RDFSimulator(POLEDNA, params=params, n_periods=3).fit(
-        economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
-    )
+def test_upserts_do_not_duplicate_state(shocked):
+    """An upsert that forgets its DELETE piles values on, one that forgets its INSERT
+    loses them: ``Model.describe`` counts both on every field, none named by hand."""
+    world = economy(Firm=FIRMS, Household=HOUSEHOLDS, CentralBank=CENTRAL_BANK)
+    opening = world.describe()
+    ticks = RDFSimulator(POLEDNA, params=shocked, n_periods=3).fit_iter(world)
+    next(ticks)
+    first = world.describe()
+    for _ in ticks:
+        pass
+    last = world.describe()
 
-    m = sim.model_
-    # exactly one state triple per agent after repeated upserts
-    assert m.query(f"{_PREFIX} SELECT ?h ?i WHERE {{ ?h def:income ?i }}").height == 3
-    assert m.query(f"{_PREFIX} SELECT ?h ?w WHERE {{ ?h def:wealth ?w }}").height == 3
-    assert m.query(f"{_PREFIX} SELECT ?f ?y WHERE {{ ?f def:output ?y }}").height == 2
-    assert m.query(f"{_PREFIX} SELECT ?f ?p WHERE {{ ?f def:price ?p }}").height == 2
+    learned = first.diff(opening)  # the first tick only adds the learners' state
+    assert (learned.predicates["before"] == 0).all() and learned.classes.is_empty()
+    settled = last.diff(first)  # and every later tick holds what it held
+    assert settled.predicates.is_empty() and settled.classes.is_empty()
+    assert last.predicates["max_triples_per_subject"].max() == 1
 
 
 def test_production_respects_labor_capacity():

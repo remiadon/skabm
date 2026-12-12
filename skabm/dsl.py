@@ -955,13 +955,75 @@ def _size(state: dict, agent: str) -> int:
     return len(next(iter(state[agent].values())))
 
 
+class _out(_Scoped):
+    """``_out(raw, value)``: what a rule writes, *value*, missing where *raw* is."""
+
+    nargs = 2
+
+
+class _pick(_Scoped):
+    """``_pick(raw, value, rest)``: ``coalesce`` on stand-ins, *value* where *raw* exists."""
+
+    nargs = 3
+
+
+class _gather1(_Scoped):
+    """``gather`` on stand-ins: 1 where the link is missing."""
+
+    nargs = 2
+
+
+class _taken(_Scoped):
+    """``_taken(c, *before)``: a ``Piecewise`` branch is taken, *c* and none before it."""
+
+
+class _where(_Scoped):
+    """``_where(taken, value, other)``, opaque: SymPy would fold a ``Piecewise`` out."""
+
+    nargs = 3
+
+
+def _stand_in(e, raw: dict, safe: dict, used: tuple = ()):
+    """*e* on stand-ins, equal to *e* wherever it exists: each read is finite (``safe``,
+    1 for a missing one), each choice (``coalesce`` skipping what is missing, a
+    ``Piecewise`` condition) is made on the reads as they are (``raw``), and in a branch
+    not taken a division, fractional power or log sees 1.  No NaN or infinity enters
+    the arithmetic, so a gradient through what is missing or unused is 0, not 0 times
+    NaN."""
+    if e.is_Symbol:
+        return safe[e]
+    if isinstance(e, coalesce):
+        *firsts, last = e.args
+        return reduce(
+            lambda rest, a: _pick(a.xreplace(raw), _stand_in(a, raw, safe, used), rest),
+            reversed(firsts),
+            _stand_in(last, raw, safe, used),
+        )
+    if isinstance(e, sp.Piecewise):
+        conds = [c.xreplace(raw) for _, c in e.args]
+        return sp.Piecewise(
+            *(
+                (_stand_in(v, raw, safe, (*used, _taken(c, *conds[:i]))), c)
+                for i, ((v, _), c) in enumerate(zip(e.args, conds))
+            ),
+            evaluate=False,
+        )
+    parts = [_stand_in(a, raw, safe, used) for a in e.args]
+    if isinstance(e, gather):
+        return _gather1(*parts)
+    if isinstance(e, sp.log) or isinstance(e, sp.Pow) and not e.exp.is_nonnegative:
+        parts[0] = reduce(lambda x, taken: _where(taken, x, 1), used, parts[0])
+    return e.func(*parts, evaluate=False) if parts else e
+
+
 def jax_tick(rules):
     """``tick(state, params=None, key=None) -> state``: the rules in order, in JAX.
 
     *state* is ``{class: {field: array}}`` (``arrays`` builds it from frames), with
     link fields as row indices into their target class.  *params* are every parameter
     the rules read, by name, and may be traced, which is what makes ``jax.grad`` with
-    respect to a behavioural parameter one line.  *key* feeds the draws.  A state
+    respect to a behavioural parameter one line, finite through a missing link or a
+    branch not taken (``_stand_in``).  *key* feeds the draws.  A state
     from ``arrays(frames, rules)`` keeps its structure, so a tick drops into
     ``jax.lax.scan`` as is.
     """
@@ -978,6 +1040,13 @@ def jax_tick(rules):
         "coalesce": lambda *values: reduce(
             lambda first, then: jnp.where(jnp.isnan(first), then, first), values
         ),
+        "_gather1": lambda link, value: jnp.where(link[0] >= 0, value[link[0]], 1.0),
+        "_pick": lambda raw, value, rest: jnp.where(jnp.isnan(raw), rest, value),
+        "_taken": lambda c, *before: reduce(
+            lambda taken, b: taken & ~b, before, jnp.asarray(c, bool)
+        ),
+        "_where": jnp.where,
+        "_out": lambda raw, value: jnp.where(jnp.isnan(raw), jnp.nan, value),
     }
     compiled = []
     for rule in map(_Rule, rules):
@@ -991,8 +1060,19 @@ def jax_tick(rules):
         draws = sorted(set().union(*(e.atoms(RandomSymbol) for e in exprs)), key=str)
         exprs = [e.xreplace({d: sp.Symbol(f"_{d}") for d in draws}) for e in exprs]
         args = sorted(set().union(*(e.free_symbols for e in exprs)), key=str)
-        function = sp.lambdify(args, exprs, modules=[graph, "jax"])
+        raw = {a: sp.Symbol(f"_raw{i}") for i, a in enumerate(args)}
+        safe = {a: sp.Symbol(f"_safe{i}") for i, a in enumerate(args)}
+        exprs = [_out(e.xreplace(raw), _stand_in(e, raw, safe)) for e in exprs]
+        function = sp.lambdify([*raw.values(), *safe.values()], exprs, [graph, "jax"])
         compiled.append((rule, args, draws, function))
+
+    def as_is(read):  # what a choice reads; no gradient flows through a choice
+        return read if isinstance(read, tuple) else jax.lax.stop_gradient(read)
+
+    def finite(read):  # what arithmetic reads: a missing value stands in as 1
+        return (
+            read if isinstance(read, tuple) else jnp.where(jnp.isnan(read), 1.0, read)
+        )
 
     def value(state, rule, arg):
         """A field's array (a link's with its target's size), NaN if it may be missing."""
@@ -1034,7 +1114,8 @@ def jax_tick(rules):
                         f"rule needs parameter {arg.name!r}: pass it in params="
                     )
                 values[arg.name] = value(state, rule, arg)
-            out = function(*(values[a.name] for a in args))
+            reads = [values[a.name] for a in args]
+            out = function(*map(as_is, reads), *map(finite, reads))
             written = {f: jnp.broadcast_to(o, (n,)) for f, o in zip(rule.writes, out)}
             state = {**state, agent: {**state.get(agent, {}), **written}}
         return state

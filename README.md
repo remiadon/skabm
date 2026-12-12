@@ -148,7 +148,7 @@ came out of it.
 
 | Where to look next | |
 |---|---|
-| [notebooks/poledna](notebooks/poledna.ipynb) | Poledna et al. (2023)'s Austrian economy, its agents generated from Eurostat and census facts, in five chapters: **0** the population, **1** the quarter plus an intervention, **2** a banking layer whose distress spreads a step per quarter, **3** learned expectations as running sums on the signal nodes, **4** black-it parameter calibration read as an identification test |
+| [notebooks/poledna](notebooks/poledna.ipynb) | Poledna et al. (2023)'s Austrian economy, its agents generated from Eurostat and census facts, in five chapters: **0** the population, **1** the quarter plus an intervention, **2** a banking layer whose distress spreads a step per quarter, **3** learned expectations as running sums on the signal nodes, **4** the quarter in JAX, its behavioural parameters fitted by gradient and read as an identification test |
 | [notebooks/extraction](notebooks/extraction.ipynb) | what to *do* with derived state: Gini as one polars expression, an intervention that moves it, telemetry into JAX |
 
 ## Architecture
@@ -160,7 +160,6 @@ came out of it.
 | `skabm.space` | neighbourhoods on a lattice or among points, and the areas a link falls in |
 | `skabm.datasets` | populations drawn from published facts, as a graph |
 | `skabm.shacl_repair` | the facts vocabulary, its SHACL shapes, and the fewest changes that make a graph meet them |
-| [skabm.calibration](skabm/calibration/README.md) | behavioural parameters fitted to macro series with black-it |
 
 ## Limitations
 
@@ -194,5 +193,4 @@ engine carries an economic ABM. Its walls, in short:
   Evolutionary games and computer simulations. *PNAS* 90(16) · Deville & Särndal (1992).
   Calibration estimators in survey sampling. *JASA* 87(418) · Fagiolo, Guerini, Lamperti,
   Moneta & Roventini (2019). Validation of ABMs. In *Computer Simulation Validation*.
-- [black-it](https://github.com/bancaditalia/black-it) (ABM parameter calibration) ·
-  [fastrdf](https://datatreehouse.github.io/fastrdf/) (knowledge graphs, OTTR, SPARQL) · [AMBER](https://github.com/a11to1n3/AMBER) (polars-based ABM).
+- [fastrdf](https://datatreehouse.github.io/fastrdf/) (knowledge graphs, OTTR, SPARQL) · [AMBER](https://github.com/a11to1n3/AMBER) (polars-based ABM).

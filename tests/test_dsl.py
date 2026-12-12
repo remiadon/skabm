@@ -326,6 +326,45 @@ def test_the_poledna_quarter_runs_in_jax_too(poledna_params):
             assert got == pytest.approx(agents[field].to_numpy(), rel=1e-9), field
 
 
+def test_reverse_mode_differentiates_through_missing_links(poledna_params):
+    """``jax.grad`` of Poledna's quarter agrees with ``jax.jacfwd``, finite, though
+    links are missing (no employer, no firm owned) and the SAC learners divide by zero
+    in a branch they do not take: 0 times NaN would be NaN."""
+    from test_simulation import CENTRAL_BANK, FIRMS, HOUSEHOLDS, OVERRIDES
+    from worlds import POLEDNA
+
+    from skabm.behaviour.household import opening_balance
+    from skabm.behaviour.learning import consumed, sac
+
+    frames = {"Firm": FIRMS, "Household": HOUSEHOLDS, "CentralBank": CENTRAL_BANK}
+    learners = [sac(*signal) for signal in sorted(consumed(POLEDNA))]
+    opening = arrays(frames, [*opening_balance, *POLEDNA, *learners])
+    open_books, learn = jax_tick(opening_balance), jax_tick(learners)
+    quarter = jax_tick(POLEDNA)
+    free = ("dividend_ratio", "benefit_replacement")
+
+    def wealth(theta):
+        params = {**poledna_params, **OVERRIDES, **dict(zip(free, theta))}
+        state = learn(open_books(opening, params), params)
+        for tick in range(4):
+            state = learn(quarter(state, params, jax.random.key(tick)), params)
+        return state["Household"]["wealth"].sum()
+
+    theta = jax.numpy.array([OVERRIDES[f] for f in free])
+    reverse, forward = jax.grad(wealth)(theta), jax.jacfwd(wealth)(theta)
+    assert np.isfinite(reverse).all() and (reverse != 0).all()
+    assert np.asarray(reverse) == pytest.approx(np.asarray(forward), rel=1e-9)
+
+    # a field the data gives some agents only: the others' NaN enters no arithmetic
+    firms = pl.DataFrame({"id": ["a", "b"], "price": [2.0, None], "alpha": [1.0] * 2})
+    rule = {Firm.output: coalesce(Firm.price * sp.Symbol("theta"), Firm.alpha)}
+    state, tick = arrays({"Firm": firms}, [rule]), jax_tick([rule])
+    output = jax.grad(
+        lambda theta: tick(state, {"theta": theta})["Firm"]["output"].sum()
+    )
+    assert output(3.0) == 2.0
+
+
 def test_osm_links_cuts_ways_at_intersections_keeps_oneways_one_way_and_drops_dead_ends():
     from skabm.space import osm_links
 

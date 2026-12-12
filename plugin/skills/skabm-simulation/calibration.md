@@ -1,12 +1,12 @@
-# The user's facts and targets: skabm.datasets and skabm.calibration
+# The user's facts and targets: skabm.datasets and calibration in JAX
 
 Two problems, each its module:
 
 - **Population** (`skabm.datasets`): the agent rows, drawn from facts about them ("mean income is 3.2 for men
   and 2.8 for women, 60% of women work in care"). The facts go in a Turtle file (the
   **skabm-facts** skill), `make_graph` draws the world from it.
-- **Parameters** (`skabm.calibration`): the free behavioural parameters, fitted to aggregates the model should
-  reach. `simulator_model` adapts the simulator, black-it searches.
+- **Parameters** (JAX): the free behavioural parameters, fitted to aggregates the model should
+  reach. `dsl.jax_tick` steps the rules, `jax.jacfwd` gives the gradient, optax takes the steps.
 
 The population is drawn once, frozen, and mapped by the `world()` every parameter
 candidate runs on. Do it in that order.
@@ -20,7 +20,7 @@ as a formula over named columns and get a yes:
 - **Statistic and unit**: mean or median, per person or per household, monthly or yearly,
   which currency and year, from which source.
 - **Margins**: the share of each group (women, each sector), and the population size.
-- **Targets**: for each aggregate, its polars expression over one tick's frame, its value
+- **Targets**: for each aggregate, its `jnp` expression over one tick's state, its value
   or series, and whether it is a level to reach after a burn-in or a path to follow.
 - **Scale**: a population smaller than the real one carries rates, shares and means per
   agent; a total (GDP in euros, the number unemployed) does not, so restate it per agent.
@@ -77,57 +77,75 @@ world.validate(shape_graph="urn:shapes").results()  # the facts it misses, and w
 ## Parameters
 
 ```python
-import numpy as np
-from black_it.calibrator import Calibrator
-from black_it.loss_functions.minkowski import MinkowskiLoss
-from black_it.samplers.best_batch import BestBatchSampler
-from black_it.samplers.halton import HaltonSampler
-from black_it.samplers.random_forest import RandomForestSampler
+import jax
+import jax.numpy as jnp
+import optax
+from flax.training.early_stopping import EarlyStopping
 
-from skabm.calibration import noise_floor, simulator_model
+from skabm.behaviour import defaults
+from skabm.dsl import arrays, jax_tick
+
+jax.config.update("jax_enable_x64", True)
 
 FREE = ("name_a", "name_b")
-TARGETS = np.array([0.05, 2_500.0])  # the user's, with their sources
-BURN = 10
-
-model = simulator_model(world, free=FREE, summarise=summarise, params=PARAMS, rules=RULES)
-
-
-def observed(theta, N, seed):  # each aggregate over its target, after the burn-in
-    return model(theta, N + BURN, seed)[BURN:] / TARGETS
+LOW, HIGH = jnp.array([0.1, 0.5]), jnp.array([0.9, 2.0])  # the user's bounds
+TARGETS = jnp.array([0.05, 2_500.0])  # the user's, with their sources
+BURN, N = 10, 20
+tick, STATE = jax_tick(RULES), arrays(FRAMES, RULES)  # the frames the world was mapped from
+BASE = {**defaults(), **PARAMS}
 
 
-cal = Calibrator(
-    samplers=[HaltonSampler(batch_size=8), RandomForestSampler(batch_size=8), BestBatchSampler(batch_size=8)],
-    real_data=np.ones((20, len(TARGETS))),
-    model=observed,
-    parameters_bounds=[lower, upper],
-    parameters_precision=[0.01] * len(FREE),
-    ensemble_size=4,
-    loss_function=MinkowskiLoss(),
-    random_state=0,
-)
-best, losses = cal.calibrate(n_batches=6)
+def aggregates(state):  # one jnp expression per target
+    return jnp.stack([jnp.mean(state["Household"]["employed"]), jnp.sum(state["Firm"]["output"])])
+
+
+def observed(theta, key):  # each aggregate over its target, after the burn-in
+    params = {**BASE, **dict(zip(FREE, theta))}
+
+    def step(state, key):
+        state = tick(state, params, key)
+        return state, aggregates(state)
+
+    return jax.lax.scan(step, STATE, jax.random.split(key, BURN + N))[1][BURN:] / TARGETS
+
+
+KEYS = jax.random.split(jax.random.key(0), 4)  # the same draws for every candidate
+loss = lambda theta: jnp.mean((jax.vmap(observed, (None, 0))(theta, KEYS) - 1) ** 2)
+value_and_grad = jax.jit(lambda theta: (loss(theta), jax.jacfwd(loss)(theta)))
+
+theta = (LOW + HIGH) / 2
+adam, stop = optax.adam(0.02), EarlyStopping(min_delta=1e-8, patience=25)
+state = adam.init(theta)
+for _ in range(500):
+    value, grad = value_and_grad(theta)
+    steps, state = adam.update(grad, state)
+    theta = jnp.clip(optax.apply_updates(theta, steps), LOW, HIGH)
+    stop = stop.update(float(value))
+    if stop.should_stop:
+        break
 ```
 
-- `pip install "skabm[model-calibration]"` brings black-it (Python < 3.13).
-- `summarise(state)` returns one float per target from one tick's frame, in polars.
+- JAX, optax and flax come with the dev group. The rules must compile: `total_by`,
+  `running_sum`, `pick`, `sum_where` and scatters over many-valued links have no JAX form
+  yet, and `jax_tick` names the one it refuses. Such a model has no fitting path: tell the
+  user, and ask for the values instead.
+- A rule that reads a learned expectation needs its learners,
+  `[sac(*s) for s in sorted(consumed(RULES))]` (`skabm.behaviour.learning`), run once on
+  the opening state and after every tick; opening rules run once before (chapter 4 of
+  `notebooks/poledna.ipynb`).
 - **Levels to reach**: each aggregate over its target, so every target weighs the same,
-  against a series of ones with `MinkowskiLoss`. `MethodOfMomentsLoss` returns NaN on a
-  constant series.
-- **A path to follow**: `real_data` is the series in model units, with
-  `MethodOfMomentsLoss(standardise_moments=True)`; log-difference a trending level, asking
-  for `N + 1` ticks and dropping one (chapter 4 of `notebooks/poledna.ipynb`).
-- **Identify before searching.** Set each free parameter alone to a clearly different
-  value and see which aggregates move. One that moves none cannot be fitted from these
-  targets: tell the user, and ask for another target or a value. Then compare
-  `noise_floor` at a central θ and a wrong one; if the ranges overlap, raise
-  `ensemble_size` until they separate.
-- Identify on a small population, then spend simulations on the full one; `stop=` ends a
-  diverging candidate early.
-- `simulator_model` wraps `RDFSimulator`. On the JAX engine, write `observed(theta, N,
-  seed)` around `dsl.jax_tick`, which takes the parameters by name; black-it only sees
-  the `(N, D)` array.
-- **Report** the best θ, its loss next to the noise floor, and each target against the
-  aggregate at the best θ. The app runs with those values, labelled as fitted to the
-  user's targets.
+  against ones, as above. **A path to follow**: the method of moments over the series in
+  model units, the mean and spread relative to the data's, autocorrelations as they are;
+  log-difference a trending level (chapter 4 of `notebooks/poledna.ipynb`).
+- **Gradients** in forward mode, `jax.jacfwd`: few parameters, many agents. `jax.grad`
+  gives the same, the direction for many parameters (a network's weights).
+- **Identify before searching.** Rows that each set one free parameter to a clearly
+  different value, stacked into one params dict and run with one `jax.vmap` on one key: an
+  aggregate that moves in no row cannot fit that parameter, so tell the user and ask for
+  another target or a value. Start the search from several points at once; fits that end
+  on a line identify one combination of the parameters, so report the line, not a point.
+- **Noise**: on common keys a loss gap between two candidates is theirs, not the draws'.
+  Check that the best θ stays best on two other sets of `KEYS`.
+- Identify on a small population, then spend the compute on the full one.
+- **Report** the best θ, its loss, and each target against the aggregate at the best θ.
+  The app runs with those values, labelled as fitted to the user's targets.
