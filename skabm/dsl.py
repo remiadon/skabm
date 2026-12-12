@@ -13,17 +13,26 @@ The graph needs what arithmetic cannot say:
 * a link is followed by name: ``Edge.src.unemployment`` is the unemployment of the
   occupation an edge starts from;
 * ``sum_over(link, e)`` sums ``e`` over the agents a link relates to this one;
-* ``total(e)`` / ``mean(e)`` run over every agent of ``e``'s class;
+* ``total(e)`` / ``mean(e)`` run over every agent of ``e``'s class, ``count(Class)``
+  counts them;
 * ``total_by``, ``running_sum`` and ``pick`` sum over the agents sharing a key and up to
   a rank, and choose an agent; ``sum_where(Link, test, e)`` sums over the agents of a
   class meeting a test that reads both, such as ``intersects(a, b)``, GeoSPARQL's:
-  SPARQL only, so far.
+  SPARQL only, so far.  In such a test a class names its agent: ``Eq(Route.commuter,
+  Commuter)`` is the commuter's own routes;
+* ``shortest(origin, destination, Link.cost)`` is the links of the cheapest path between
+  two nodes, fastrdf's, the value of a link held many times (``Route.via``).
+
+A rule over a ``feature`` or ``derived`` class (``template.KIND``) that draws nothing
+and reads none of the fields it writes is a derivation: ``construct`` prints it as a
+CONSTRUCT, which ``RDFSimulator`` derives again each tick from the agents' state, instead of
+an upsert run in the rules' order.
 
 ``coalesce(a, b, ...)`` is the first of its arguments that exists: inside it a link
 may be missing and a field unset.  ``node(subject, field)`` is a field of one named
 node: a rule whose keys are such fields updates that node alone (``learning.sac``).
 ``lag(e)`` is ``e`` as the rule saw it one run ago, and ``sympy.stats`` ``Normal`` /
-``Uniform`` draw once per agent.
+``Uniform`` draw once per agent.  ``nan`` is missing: a branch of it writes nothing.
 
 The SPARQL printer brackets every operation (maplib grouped ``a - b + c`` from the
 right), writes every number as a double, defaults every sum with ``COALESCE``
@@ -48,7 +57,7 @@ from sympy.stats.crv_types import NormalDistribution, UniformDistribution
 from sympy.stats.rv import RandomSymbol
 
 from skabm.sparql import _PREFIXES, EX_NS
-from skabm.template import SCHEMA, Link
+from skabm.template import KIND, SCHEMA, Link
 
 
 class DSLError(ValueError):
@@ -83,6 +92,12 @@ class mean(_Scoped):
     nargs = 1
 
 
+class count(_Scoped):
+    """``count(Commuter)``: how many agents the class has.  SPARQL only, so far."""
+
+    nargs = 1
+
+
 class lag(_Scoped):
     """``lag(e)``: ``e`` one run of the rule ago, itself on the first run."""
 
@@ -111,14 +126,15 @@ class sum_over(_Scoped):
 
 
 class total_by(_Scoped):
-    """``total_by(Option.od, e)``: the sum of ``e`` over the agents sharing this ``od``."""
+    """``total_by(Option.commuter, e)``: the sum of ``e`` over the agents sharing this
+    ``commuter``."""
 
     nargs = 2
 
 
 class running_sum(_Scoped):
-    """``running_sum(Route.rank, e, Route.od)``: the sum of ``e`` over the agents
-    (sharing this ``od``, if given) whose ``rank`` is at most this one's."""
+    """``running_sum(Route.mode, e, Route.commuter)``: the sum of ``e`` over the agents
+    (sharing this ``commuter``, if given) whose ``mode`` is at most this one's."""
 
     nargs = (2, 3)
 
@@ -138,6 +154,16 @@ class sum_where(_Scoped):
     nargs = 3
 
 
+class shortest(_Scoped):
+    """``shortest(Route.commuter.origin, Route.commuter.destination, Link.cost)``: the
+    links of the cheapest path from one node to another, each entered at the price of
+    that field, a link going from its ``src`` to its ``dst``: ``fastrdf:shortestPath``.
+    One row per link, so the value of a link held many times (``Route.via``).  SPARQL
+    only."""
+
+    nargs = 3
+
+
 class intersects(BooleanFunction):
     """``intersects(Link.geometry, Area.geometry)``: the two WKT geometries share a
     point, GeoSPARQL's ``geof:sfIntersects``."""
@@ -152,8 +178,19 @@ class distance(sp.Function):
     nargs = 2
 
 
-OPERATORS = (gather, total, mean, sum_over, total_by, running_sum, pick, sum_where)
-RELATIONAL = (sum_over, total_by, running_sum, pick, sum_where)
+OPERATORS = (
+    gather,
+    total,
+    mean,
+    count,
+    sum_over,
+    total_by,
+    running_sum,
+    pick,
+    sum_where,
+    shortest,
+)
+RELATIONAL = (sum_over, total_by, running_sum, pick, sum_where, shortest)
 
 
 def owner(symbol) -> tuple[str, str] | None:
@@ -249,6 +286,24 @@ class _Rule:
                 gather, sp.Symbol
             )
         self.maybe = inside - outside
+
+    def reads(self) -> set:
+        """The ``(class, field)`` pairs the rule reads, along paths too."""
+        return {
+            owner(s)
+            for e in self.writes.values()
+            for s in e.atoms(sp.Symbol)
+            if owner(s)
+        }
+
+    def derived(self) -> bool:
+        """Whether the rule is a derivation: over a class that is not an agent, it
+        draws nothing and remembers nothing (reads none of its own fields, ``lag``'s)."""
+        return (
+            KIND.get(self.klass, "agent") != "agent"
+            and not any(e.atoms(RandomSymbol) for e in self.writes.values())
+            and not {(self.klass, f) for f in self.writes} & self.reads()
+        )
 
     def parameters(self) -> set:
         """The names of the parameters the rule reads."""
@@ -365,6 +420,8 @@ def _roots(e) -> set:
     """Classes *e* reads from its own agent: a path's first hop, not its far end."""
     if isinstance(e, gather):
         return _roots(e.args[0])
+    if isinstance(e, Str):  # a class named in a test: its agent
+        return {str(e)}
     if e.is_Symbol:
         return {owner(e)[0]} if owner(e) and e.name[0] != "@" else set()
     return set().union(*map(_roots, e.args)) if e.args else set()
@@ -414,6 +471,8 @@ def _arithmetic(e, p, bind) -> str:  # noqa: PLR0911, PLR0912 - one branch per S
 
     *bind* names a printed value, for a node that repeats its arguments.
     """
+    if e is sp.nan:  # missing: never bound, so what it is written to is not
+        return "?missing"
     if e.is_Number or e.is_NumberSymbol:
         return _num(e if e.is_Number else sp.Float(e))
     if isinstance(e, sp.Add):
@@ -552,6 +611,10 @@ class _Where:
         maybe = e in self.query.rule.maybe
         if isinstance(e, RandomSymbol):
             return self.draw(e)
+        if isinstance(e, Str):  # a class named in a test: its agent here
+            if str(e) != klass and str(e) not in self.alias:
+                raise DSLError(f"{e} is named where the agent is a {klass}")
+            return agent if str(e) == klass else self.alias[str(e)]
         if isinstance(e, sp.Symbol):
             if owner(e) is None:
                 return _num(sp.Float(self.query.params[e.name]))
@@ -582,7 +645,7 @@ class _Where:
             return self.expr(e.args[1], self.links[agent, field], target)
         # one subquery per sum, however often it is read
         if isinstance(e, OPERATORS):
-            if agent.startswith("<") and not isinstance(e, (total, mean)):
+            if agent.startswith("<") and not isinstance(e, (total, mean, count)):
                 raise DSLError(f"{e}: a named node is no link's target")
             if (e, agent) not in self.sums:
                 build = {
@@ -591,6 +654,7 @@ class _Where:
                     running_sum: self.running,
                     pick: self.pick,
                     sum_where: self.where,
+                    shortest: self.steps,
                 }.get(type(e))
                 self.sums[e, agent] = (
                     build(e, agent, klass) if build else self.aggregate(e)
@@ -605,6 +669,31 @@ class _Where:
             field, klass = _target(e.args[0], klass)
             agent, e = self.maybe(agent, field), e.args[1]
         return self.maybe(agent, owner(e)[1], f"{agent}__{owner(e)[1]}")
+
+    def reach(self, path, agent: str, klass: str) -> str:
+        """The node a link path from *agent* lands on, its hops shared with reads."""
+        for link in path.args if isinstance(path, sp.Tuple) else (path,):
+            field, klass = _target(link, klass)
+            if (agent, field) not in self.links:
+                self.links[agent, field] = self.fresh("g")
+                self.required.append(
+                    f"{agent} def:{field} {self.links[agent, field]} ."
+                )
+            agent = self.links[agent, field]
+        return agent
+
+    def steps(self, e, agent: str, klass: str) -> str:
+        """``shortest``: one row per link of the path, bound to the variable returned."""
+        start, end = (self.reach(a, agent, klass) for a in e.args[:2])
+        cls, field = owner(e.args[2])
+        path, step = self.fresh("path"), self.fresh("step")
+        self.required.append(
+            f"{start} fastrdf:shortestPath {path} . {path} fastrdf:inversePredicate "
+            f"def:src ; fastrdf:predicate def:dst ; fastrdf:object {end} ; "
+            f"fastrdf:weight def:{field} ; fastrdf:minLength 0 ; fastrdf:pathNode "
+            f"{step} . {step} a ex:{cls} ."
+        )
+        return step
 
     def maybe(self, agent: str, field: str, var: str = "") -> str:
         """The variable of *agent*'s *field* in the OPTIONAL nested under *agent*."""
@@ -738,11 +827,14 @@ class _Where:
         return self.subquery(sub, sub.expr(inner, sub.agent, cls), agent)
 
     def aggregate(self, e, agent: str = "", klass: str = "") -> str:
-        klass = _aggregated(e)
+        klass = str(e.args[0]) if isinstance(e, count) else _aggregated(e)
         sub = _Where(self.query, self.fresh("a"))
         sub.required.append(f"{sub.agent} a ex:{klass} .")
-        value, out = sub.expr(e.args[0], sub.agent, klass), self.fresh("agg")
-        function = "SUM" if isinstance(e, total) else "AVG"
+        out = self.fresh("agg")
+        value = (
+            "1.0e0" if isinstance(e, count) else sub.expr(e.args[0], sub.agent, klass)
+        )
+        function = "AVG" if isinstance(e, mean) else "SUM"
         # one row, an empty class's too (maplib 0.23), joined before the agents: as an
         # OPTIONAL after them, each cost 0.12 s on 416k people (Pangallo's 7: 0.8 s)
         self.scalars.append(
@@ -766,7 +858,7 @@ class _Where:
 class _Sparql:
     """One rule's DELETE/INSERT text."""
 
-    def __init__(self, rule: _Rule, params: dict):
+    def __init__(self, rule: _Rule, params: dict, construct: bool = False):
         # a parameter prints as its value: substituted earlier, SymPy would fold it
         # into constants (exp(k (t - s)) as exp(-k s) exp(k t), which overflows)
         self.rule, self.params, self.count, self.old = rule, params, 0, {}
@@ -792,12 +884,22 @@ class _Sparql:
             top.binds.append(
                 f"BIND({top.expr(e, self.this, rule.klass)} AS ?new__{field})"
             )
-        for field in rule.writes:
+        for field in rule.writes if not construct else ():
             if field not in self.old:
                 self.old[field] = f"?old__{field}"
                 top.optional.append(
                     f"OPTIONAL {{ {top.subject(self.this)} def:{field} ?old__{field} }}"
                 )
+        if construct:
+            self.text = (
+                _PREFIXES
+                + "CONSTRUCT { "
+                + " . ".join(f"{self.this} def:{f} ?new__{f}" for f in rule.writes)
+                + " }\nWHERE {\n"
+                + top.body()
+                + "\n}\n"
+            )
+            return
         self.text = (
             _PREFIXES
             + "DELETE { "
@@ -814,6 +916,28 @@ def sparql(rule: dict, params: dict | None = None) -> str:
     """*rule*'s DELETE/INSERT, its parameters replaced by *params* (by name)."""
     params = params or {}
     return _Sparql(_Rule(rule).check(params), params).text
+
+
+def construct(rule: dict, params: dict | None = None) -> str:
+    """*rule*'s CONSTRUCT, for a derivation (``derived``): the triples it infers."""
+    params = params or {}
+    return _Sparql(_Rule(rule).check(params), params, construct=True).text
+
+
+def derived(rule: dict) -> bool:
+    """Whether *rule* is a derivation (``_Rule.derived``), not an upsert."""
+    return _Rule(rule).derived()
+
+
+def writes(rule: dict) -> set:
+    """The ``(class, field)`` pairs *rule* writes."""
+    r = _Rule(rule)
+    return {(r.klass, f) for f in r.writes}
+
+
+def reads(rule: dict) -> set:
+    """The ``(class, field)`` pairs *rule* reads."""
+    return _Rule(rule).reads()
 
 
 # ---------------------------------------------------------------------------

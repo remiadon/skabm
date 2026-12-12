@@ -19,8 +19,17 @@ from scipy import sparse
 from scipy.optimize import minimize
 
 from skabm import shacl_repair
+from skabm.sparql import _PREFIXES
 from skabm.template import SCHEMA, TEMPLATES
 
+# the nodes of a class that lie in each area: inside its outline, or nearest to its point
+_WITHIN = """SELECT ?p ?n WHERE {{
+  {{ ?p a ex:{area} ; def:geometry ?g . ?n a ex:{node} ; def:geometry ?h . FILTER(geof:sfIntersects(?h, ?g)) }}
+  UNION
+  {{ SELECT ?p ?n WHERE {{ {{ SELECT ?p ?n (ROW_NUMBER() OVER (PARTITION BY ?p ORDER BY ?d ?n) AS ?r) WHERE {{
+    ?p a ex:{area} ; def:geometry ?g . FILTER(STRSTARTS(STR(?g), "POINT"))
+    ?n a ex:{node} ; def:geometry ?h . BIND(geof:distance(?h, ?g, uom:metre) AS ?d) }} }} FILTER(?r = 1) }} }}
+}}"""
 _RANGES = """PREFIX fact: <http://example.net/skabm/fact#>
 SELECT ?col ?lo ?hi WHERE { ?c fact:min ?min ; fact:max ?max . BIND(STR(?c) AS ?col) BIND(STR(?min) AS ?lo) BIND(STR(?max) AS ?hi) }"""
 
@@ -37,6 +46,7 @@ def _local(f: shacl_repair.Fact) -> shacl_repair.Fact:
         among=name(f.among),
         of=name(f.of),
         weight=name(f.weight),
+        within=name(f.within),
         where=tuple((name(c), v) for c, v in f.where),
     )
 
@@ -181,8 +191,33 @@ def _maxent(
     return probabilities(w)[0]
 
 
+def _local_id(column: str) -> pl.Expr:
+    return pl.col(column).str.extract(r"[#/:]([^#/:]+)>$")
+
+
+def _nodes(world: Model | None, f: shacl_repair.Fact, node: str, group: pl.DataFrame):
+    """*node*'s ids in *world*, and for each row of *group* which of them it may name:
+    all, or with ``fact:within`` those in the area its ``within`` column names."""
+    if world is None:
+        return None, None
+    ids = world.query(_PREFIXES + f"SELECT ?n WHERE {{ ?n a ex:{node} }} ORDER BY ?n")
+    ids = ids.select(_local_id("n"))["n"]
+    if not f.within:
+        return ids, np.ones((group.height, len(ids)), bool)
+    area = str(SCHEMA[f.among][f.within][0])
+    pairs = world.query(_PREFIXES + _WITHIN.format(area=area, node=node))
+    index = {n: i for i, n in enumerate(ids)}
+    inside: dict = {}
+    for p, n in pairs.select(_local_id("p"), _local_id("n")).iter_rows():
+        inside.setdefault(p, []).append(index[n])
+    allowed = np.zeros((group.height, len(ids)), bool)
+    for g, p in enumerate(group[f.within]):
+        allowed[g, inside.get(p, [])] = True
+    return ids, allowed
+
+
 def generate(
-    facts: str, n_agents: dict[str, int], seed: int = 0
+    facts: str, n_agents: dict[str, int], seed: int = 0, world: Model | None = None
 ) -> dict[str, pl.DataFrame]:
     """*n_agents* agents of each class, ``{"Firm": 120, "Household": 2222}``, drawn from the
     facts of a Turtle file alone: a frame per class, its rows ``id``'d ``Firm_0``, ...
@@ -194,7 +229,9 @@ def generate(
     say, nothing more.  A share fixes a value's weight; a mean tilts the uniform
     exponentially, and a mean of logs makes it a power law.  A link column (``fact:Link``)
     takes the ids of the class its template points at, in proportion to their
-    ``fact:weight`` column, so a class is drawn after those it links to.  Counts are
+    ``fact:weight`` column, so a class is drawn after those it links to; a class not drawn
+    links to the nodes *world* has, those lying in an area with ``fact:within`` (none
+    without a world).  Counts are
     rounded cumulatively from a random offset: a group keeps its size, each count is within
     one agent of its share, and many small groups add up to the shares.
     """
@@ -208,26 +245,47 @@ def generate(
     }  # the class it names
     rng, agents = np.random.default_rng(seed), {}
     for cls in TopologicalSorter(
-        {c: [t for (a, _), t in target.items() if a == c] for c in n_agents}
+        {
+            c: [t for (a, _), t in target.items() if a == c and t in n_agents]
+            for c in n_agents
+        }
     ).static_order():
         about = [f for f in fs if f.among == cls]
         cols = sorted(
             {f.of for f in about} | {c for f in about for c, _ in f.where}
         )  # a set's order changes with the process
         needs = {
-            c: sorted({w for f in about if f.of == c for w, _ in f.where}) for c in cols
+            c: sorted(
+                {w for f in about if f.of == c for w, _ in f.where}
+                | {f.within for f in about if f.of == c and f.within}
+            )
+            for c in cols
         }
         out = pl.DataFrame({"_row": np.arange(n_agents[cls])})
         for col in TopologicalSorter(
             needs
         ).static_order():  # CycleError if two columns condition each other
             on = [f for f in about if f.of == col]
-            keys = sorted({c for f in on for c, _ in f.where}) or [
-                pl.lit(0).alias("_all")
-            ]
+            keys = sorted(
+                {c for f in on for c, _ in f.where} | {f.within for f in on if f.within}
+            ) or [pl.lit(0).alias("_all")]
             groups = out.group_by(keys, maintain_order=True).agg("_row")
             n = groups["_row"].list.len().to_numpy().astype(float)
-            if (
+            if on and on[0].kind == "Link" and target[cls, col] not in agents:
+                ids, allowed = _nodes(world, on[0], target[cls, col], groups)
+                if ids is None or ids.is_empty():
+                    continue  # nothing to name: the link stays unset
+                values = pl.concat([pl.Series(col, [None], pl.String), ids.alias(col)])
+                w = np.c_[np.zeros(groups.height), allowed.astype(float)]
+                some = groups.select(on[0].members()).to_numpy() & (
+                    w.sum(1, keepdims=True) > 0
+                )
+                P = np.where(
+                    some,
+                    w / np.maximum(w.sum(1, keepdims=True), 1),
+                    np.eye(1, len(values)),
+                )
+            elif (
                 on and on[0].kind == "Link"
             ):  # the members pick a linked agent, the rest none
                 linked = agents[target[cls, col]]
@@ -281,12 +339,19 @@ def generate(
     return agents
 
 
-def make_graph(facts: str, n_agents: dict[str, int], seed: int = 0) -> Model:
+def make_graph(
+    facts: str, n_agents: dict[str, int], seed: int = 0, world: Model | None = None
+) -> Model:
     """``generate``'s population mapped through ``TEMPLATES``, its links as edges, beside the
-    facts and the shapes that check them (graph ``urn:shapes``).  The facts must give every
-    field a template requires."""
-    world, _ = _facts(facts)
-    for cls, frame in generate(facts, n_agents, seed).items():
+    facts and the shapes that check them (graph ``urn:shapes``), in *world* if given: the
+    nodes a link names that are not drawn, such as a road network's junctions, are there
+    already.  The facts must give every field a template requires."""
+    if world is None:
+        world, _ = _facts(facts)
+    else:
+        world.reads(facts, format="turtle")
+        world.reads(shacl_repair.SHAPES, format="turtle", graph="urn:shapes")
+    for cls, frame in generate(facts, n_agents, seed, world).items():
         world.map(TEMPLATES[cls], frame)
     return world
 

@@ -25,10 +25,11 @@ from scipy.optimize import LinearConstraint, milp
 SHAPES = Path(__file__).with_suffix(".ttl").read_text()
 _FACT = "http://example.net/skabm/fact#"
 _READ = f"""PREFIX fact: <{_FACT}>
-SELECT ?fact ?kind ?among ?of ?value ?vnum ?log ?target ?tolerance ?on ?equals ?enum ?weight WHERE {{
+SELECT ?fact ?kind ?among ?of ?value ?vnum ?log ?target ?tolerance ?on ?equals ?enum ?weight ?within WHERE {{
   ?f a ?k ; fact:among ?c ; fact:of ?o .
   VALUES ?k {{ fact:Mean fact:Share fact:Link }}
   OPTIONAL {{ ?f fact:target ?tg }}  OPTIONAL {{ ?f fact:weight ?wt }}  BIND(STR(?wt) AS ?weight)
+  OPTIONAL {{ ?f fact:within ?wi }}  BIND(STR(?wi) AS ?within)
   FILTER(BOUND(?tg) || ?k = fact:Link)  # a collection's head has no target of its own
   OPTIONAL {{ ?f fact:value ?v }}  OPTIONAL {{ ?f fact:log ?log }}  OPTIONAL {{ ?f fact:tolerance ?tol }}
   BIND(STR(?tg) AS ?target) BIND(STR(?tol) AS ?tolerance)  # a file may mix 0.5 and 1e-5
@@ -59,6 +60,7 @@ class Fact:
     weight: str | None = (
         None  # a Link's: the property of the linked nodes it draws in proportion to
     )
+    within: str | None = None  # a Link's: the property naming the area its node lies in
 
     def members(self) -> pl.Expr:
         return pl.all_horizontal(
@@ -103,6 +105,7 @@ def facts(model: Model, shape_graph: str) -> list[Fact]:
                 if c is not None
             ),
             r["weight"][0],
+            r["within"][0],
         )
         for (name,), r in rows.sort("fact", "on").group_by(
             "fact", maintain_order=True

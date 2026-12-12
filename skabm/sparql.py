@@ -20,6 +20,7 @@ _PREFIXES = (
     f"PREFIX geof:<{GEOF_NS}>\n"
     "PREFIX uom:<http://www.opengis.net/def/uom/OGC/1.0/>\n"
     "PREFIX xsd:<http://www.w3.org/2001/XMLSchema#>\n"
+    "PREFIX fastrdf:<https://datatreehouse.github.io/fastrdf/vocab#>\n"
 )
 
 

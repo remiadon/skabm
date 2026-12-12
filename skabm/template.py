@@ -21,6 +21,14 @@ mints the ``ex:`` IRI from each at map time, so ``ex:7`` is one agent whichever
 frame names it.  A ``geometry`` column is WKT text, a ``geo:wktLiteral`` in the
 graph, which GeoSPARQL (``skabm.space``) reads.
 
+A class is of one of three kinds (``KIND``): an ``agent`` decides, its rules run in
+the paper's order each tick (``Commuter``, every paper's class); a ``feature``
+(GeoSPARQL's ``geo:Feature``: ``Link``, ``Junction``, ``Area``) is a thing in the world
+and a ``derived`` class (``Route``, ``Option``) a commuter's choice set: their fields are
+data or derivations, re-inferred from the agents each tick (``skabm.simulation``).  A
+derived class with a key (``KEY``) is made, not mapped: one node per combination of it, an
+``Option`` per commuter and mode, a ``Route`` per option (``mint``).
+
 Required parameters are what the rules read but never write: nothing in the
 model can produce them.  Quantities
 are ``xsd:double``, which fastrdf fills from any float width; an integer column
@@ -44,7 +52,7 @@ from fastrdf import (
     xsd,
 )
 
-from skabm.sparql import DEF_NS, EX_NS, GEO_NS
+from skabm.sparql import _PREFIXES, DEF_NS, EX_NS, GEO_NS
 
 EX = Prefix(EX_NS)
 DEF = Prefix(DEF_NS)
@@ -71,6 +79,10 @@ WKT = "WKT"  # a geometry column's dtype: WKT text, typed geo:wktLiteral
 # what a quantity means, which is what a reader, and ``skabm.dsl``, need.  Filled by
 # ``_agent``, so an ad-hoc class is described too.
 SCHEMA: dict[str, dict[str, tuple]] = {}
+KIND: dict[str, str] = {}  # class -> "agent", "feature" or "derived"
+# class -> {field: None, one node per node of the class it links to, or the values it takes}
+KEY: dict[str, dict] = {}
+MODES = {"car": 0.0, "bus": 1.0, "bike": 2.0, "walk": 3.0}  # def:mode's codes
 
 _XSD = {
     pl.Boolean: xsd.boolean,
@@ -114,6 +126,8 @@ def _agent(
     columns: dict | None = None,
     required: tuple = (),
     doc: dict | None = None,
+    kind: str = "agent",
+    key: dict | None = None,
 ) -> Template:
     """One row of a population to one agent of *klass*.
 
@@ -122,8 +136,11 @@ def _agent(
     ``Link`` when its values name other agents (``Link("Firm")``, or ``LINK`` when
     any class will do).  ``required`` names become non-optional parameters, which
     is what makes a frame lacking them raise.  *doc* says what each column means;
-    with the dtypes it is recorded in ``SCHEMA``.
+    with the dtypes it is recorded in ``SCHEMA``, *kind* in ``KIND`` and *key* in ``KEY``.
     """
+    KIND[klass] = kind
+    if key:
+        KEY[klass] = key
     columns = dict.fromkeys(quantities.split(), pl.Float64) | (columns or {})
     SCHEMA[klass] = {
         name: (dtype, (doc or {}).get(name, "")) for name, dtype in columns.items()
@@ -489,12 +506,12 @@ edge = _agent(
 
 clock = _agent("Clock", "t", doc={"t": "time steps elapsed"})
 
-# Traffic (skabm.behaviour.commuter).  A Route's links are many per route, so they
-# are not a column: `via` maps a long (id, via) frame onto routes that
-# `route` already typed.
+# Traffic (skabm.behaviour.commuter).  Options and routes are minted from their keys and
+# their fields derived; a Route's links are many per route, so a frame of them is a long
+# (id, via) one, `via`.
 link = _agent(
     "Link",
-    "length t0 capacity car busway flow time",
+    "length t0 capacity car busway closed drive perceived cost flow time",
     {
         "src": LINK,
         "dst": LINK,
@@ -506,8 +523,12 @@ link = _agent(
         "length": "metres",
         "t0": "free-flow travel time, seconds",
         "capacity": "vehicles per hour",
-        "car": "1 if cars may use the street, 0 once closed to them",
+        "car": "1 if cars may use the street (OSM access)",
+        "closed": "1 once a scenario closes the street to cars",
+        "drive": "1 if cars may drive it now: car, unless closed or in a closed area",
         "busway": "1 if buses run at free-flow speed on a bus lane",
+        "perceived": "what drivers believe it takes, seconds: past mornings' times, smoothed",
+        "cost": "what a car pays to enter it in a path search: perceived time, or the walk",
         "flow": "cars per peak hour this morning",
         "time": "congested travel time this morning, seconds (BPR)",
         "src": "road-network node the link starts at",
@@ -515,6 +536,7 @@ link = _agent(
         "name": "street name",
         "geometry": "WKT line: the areas it touches are the ones it intersects",
     },
+    kind="feature",
 )
 junction = _agent(
     "Junction",
@@ -526,50 +548,54 @@ junction = _agent(
         "y": "metres north of it",
         "geometry": "WKT point",
     },
+    kind="feature",
 )
 route = _agent(
     "Route",
-    "mode rank extra time open prob cum load",
-    {"od": pl.String, "option": Link("Option"), "via": Link("Link", many=True)},
-    required=("mode", "rank", "extra", "od", "option"),
+    "mode extra time open prob cum load",
+    {
+        "option": Link("Option"),
+        "commuter": Link("Commuter"),
+        "via": Link("Link", many=True),
+    },
     doc={
-        "mode": "0 car, 1 bus, 2 bike, 3 walk",
-        "rank": "a stable order of the routes of one origin-destination pair",
-        "extra": "seconds spent off the road network (walking to and from it)",
+        "mode": "0 car, 1 bus, 2 bike, 3 walk: its option's",
+        "extra": "seconds off the road network: a bus's wait, a ride or a walk",
         "time": "travel time on today's network, seconds",
-        "open": "1 if every link on it admits its mode",
+        "open": "1 if its mode can make the trip: a path, for a car or a bus",
         "prob": "probability a replanning commuter picks this route",
-        "cum": "probability summed over its OD's routes ranked up to this one",
-        "od": "origin-destination pair",
-        "option": "the OD x mode option this route belongs to",
-        "via": "the road links the route drives, in no order (template.via)",
+        "cum": "probability summed over its commuter's routes up to this one's mode",
+        "option": "the option it is the route of",
+        "commuter": "the commuter whose option it is",
+        "via": "the road links of its path, in no order",
         "load": "commuters taking the route today",
     },
+    kind="derived",
+    key={"option": None},
 )
 option = _agent(
     "Option",
     "mode census share0 s s0 share",
-    {"od": pl.String, "commuter": Link("Commuter")},
-    ("mode", "od"),
+    {"commuter": Link("Commuter")},
     doc={
         "mode": "0 car, 1 bus, 2 bike, 3 walk",
-        "census": "commuters of its commuter's home-work pair on this mode, within reach",
-        "share0": "observed (census) share of the OD's commuters using this mode",
-        "commuter": "the commuter whose trip it is, when each commuter is its own OD",
+        "census": "commuters drawn on its commuter's home-work pair and this mode, within reach",
+        "share0": "observed (census) share of its commuter's pair on this mode",
+        "commuter": "the commuter whose trip it is",
         "s": "sum over its open routes of exp(-theta x time)",
         "s0": "s in the base period",
-        "share": "share of the OD's commuters using this mode now",
-        "od": "origin-destination pair",
+        "share": "share of its commuter's mornings on this mode now",
     },
+    kind="derived",
+    key={"commuter": None, "mode": tuple(MODES.values())},
 )
 commuter = _agent(
     "Commuter",
-    "weight u time car bus bike walk mode",
+    "weight u mode",
     # a commuter is somebody's household member going to somebody's firm: the link is
     # optional, so a transport-only world leaves it null, and a world that also runs
     # the economic rules has one graph rather than two vocabularies for one person.
     {
-        "od": pl.String,
         "route": Link("Route"),
         "household": Link("Household"),
         "home": Link("Place"),
@@ -586,24 +612,20 @@ commuter = _agent(
         "origin": "the junction the trip starts at, inside home",
         "destination": "the junction it ends at, inside work",
         "weight": "real commuters this sampled one stands for",
-        "u": "uniform draw deciding tomorrow's replanning",
-        "time": "travel time today, seconds",
-        "car": "1 if today's mode is car",
-        "bus": "1 if today's mode is bus",
-        "bike": "1 if today's mode is bike",
-        "walk": "1 if today's mode is walking",
-        "od": "origin-destination pair",
+        "u": "uniform draw deciding today's replanning",
         "route": "the route taken",
         "household": "the household this commuter belongs to",
     },
 )
 area = _agent(
     "Area",
-    "vkt",
+    "vkt closed",
     {"name": pl.String, "geometry": WKT},
     ("name", "geometry"),
+    kind="feature",
     doc={
         "vkt": "car kilometres per peak hour on the links its polygon intersects",
+        "closed": "1 once a scenario closes it to cars",
         "name": "name a policy uses for it",
         "geometry": "WKT polygon",
     },
@@ -620,6 +642,37 @@ def links(field: str) -> Template:
 
 
 via = links("via")
+
+
+def mint(klass: str) -> str:
+    """The CONSTRUCT making *klass*'s nodes from its key (``KEY``): one per node of each
+    class it links to and per value listed, named after them (``ex:Option_c1_0``).  A key
+    linking to a keyed class brings along that class's key fields this one has: a
+    ``Route`` is its option's commuter's, on its option's mode."""
+    made, where, name = [f"?new a ex:{klass}"], [], []
+    for i, (field, values) in enumerate(KEY[klass].items()):
+        made.append(f"?new def:{field} ?k{i}")
+        if values is None:
+            target = str(SCHEMA[klass][field][0])
+            where.append(f"?k{i} a ex:{target} .")
+            name.append(f'STRAFTER(STR(?k{i}), "#")')
+            for far in KEY.get(target, ()):
+                if far in SCHEMA[klass] and far not in KEY[klass]:
+                    where.append(f"?k{i} def:{far} ?{far} .")
+                    made.append(f"?new def:{far} ?{far}")
+        else:
+            rows = " ".join(f'({float(v)!r}e0 "{j}")' for j, v in enumerate(values))
+            where.append(f"VALUES (?k{i} ?n{i}) {{ {rows} }}")
+            name.append(f"?n{i}")
+    parts = ', "_", '.join(name)
+    where.append(f'BIND(IRI(CONCAT("{EX_NS}{klass}_", {parts})) AS ?new)')
+    return (
+        _PREFIXES
+        + f"CONSTRUCT {{ {' . '.join(made)} }}\nWHERE {{\n"
+        + "\n".join(where)
+        + "\n}\n"
+    )
+
 
 TEMPLATES = {
     template.iri.iri[len(EX_NS) :]: template

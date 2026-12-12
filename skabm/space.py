@@ -119,7 +119,9 @@ def _access(tags: dict, kind: str) -> tuple[bool, bool, bool]:
 def osm_links(elements: list[dict]) -> tuple[pl.DataFrame, pl.DataFrame]:
     """``template.link`` and ``template.junction`` frames from an Overpass answer's
     ``elements`` (``out body; >; out skel qt;``): a directed link per way segment between
-    intersections, each way, and the junctions they join, in metres around their centre.
+    intersections, each way, and the junctions they join, in metres around their centre:
+    the network's largest strongly connected part (``fastrdf:component``), so a trip
+    between any two of its junctions has a path.
 
     A link's speed, lanes and access are OSM's tags, else ``_DEFAULTS``; one a bus may
     not use is no link.  ponytail: a Python walk over the ways, until fastrdf maps
@@ -216,4 +218,23 @@ def osm_links(elements: list[dict]) -> tuple[pl.DataFrame, pl.DataFrame]:
         schema=["id", "x", "y", "geometry"],
         orient="row",
     )
-    return links, junctions
+    from fastrdf import Model  # a network's own, before any world
+
+    from skabm import template
+
+    network = Model()
+    network.map(template.link, links.drop("kind"))
+    parts = network.query(
+        _PREFIXES
+        + """SELECT ?n ?c WHERE { ?n fastrdf:component [ fastrdf:inversePredicate def:src ;
+    fastrdf:predicate def:dst ; fastrdf:strong true ; fastrdf:componentId ?c ] }"""
+    )
+    largest = parts.group_by("c").len().sort("len", "c", descending=[True, False])
+    core = (
+        parts.filter(pl.col("c") == largest["c"][0])["n"]
+        .str.extract(r"#(.+)>$")
+        .implode()
+    )
+    return links.filter(pl.col("id").is_in(core)), junctions.filter(
+        pl.col("id").is_in(core)
+    )

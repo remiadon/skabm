@@ -22,7 +22,7 @@ from skabm.behaviour import firm, household
 from skabm.behaviour.firm import Firm
 from skabm.behaviour.household import opening_balance, ownership
 from skabm.simulation import RDFSimulator
-from skabm.sparql import DEF_NS
+from skabm.sparql import _PREFIXES, DEF_NS, EX_NS
 
 _PREFIX = f"PREFIX def:<{DEF_NS}> PREFIX ex:<http://example.net/skabm#>"
 
@@ -419,3 +419,96 @@ def test_starting_values_fill_in_rather_than_pile_on():
     assert filled["income"].to_list() == pytest.approx([30.0, 0.0, 0.4 * 35.0])
     assert filled["wealth"].sum() == pytest.approx(OVERRIDES["total_deposits"])
     assert filled.columns == [*RAW_HOUSEHOLDS.columns, "income", "wealth"]
+
+
+def test_derivations_are_inferred_each_tick_in_the_order_their_reads_need():
+    """A pure rule over a feature or a derived class is inferred, not upserted: re-derived
+    from the agents after their rules each tick, inputs first whatever the rules' order,
+    one value each, kept out of ``write``; a rule that remembers stays an upsert."""
+    from skabm.behaviour import commuter as c
+    from skabm.dsl import derived
+
+    assert derived(c.link_load) and derived(c.route_time)
+    assert not derived(
+        c.option_base
+    )  # remembers its base: an upsert on a derived class
+    assert not derived(c.route_choice)  # an agent's
+    world = Model()
+    world.map(
+        template.link,
+        pl.DataFrame(
+            {
+                "id": ["l"],
+                "src": ["a"],
+                "dst": ["b"],
+                "length": [1.0],
+                "t0": [10.0],
+                "capacity": [1.0],
+                "car": [1.0],
+                "busway": [0.0],
+            }
+        ),
+    )
+    world.map(
+        template.route,
+        pl.DataFrame(
+            {
+                "id": ["r"],
+                "option": ["o"],
+                "mode": [0.0],
+                "extra": [0.0],
+            }
+        ),
+    )
+    world.map(template.via, pl.DataFrame({"id": ["r"], "via": ["l"]}))
+    world.map(
+        template.commuter, pl.DataFrame({"id": ["c"], "route": ["r"], "weight": [1.0]})
+    )
+    rules = [c.route_time, c.bpr_delay, c.link_load, c.route_load, c.link_drive]
+    sim = RDFSimulator(
+        rules=rules,
+        params={"peak_factor": 1.0, "bpr_alpha": 1.0, "bpr_beta": 1.0},
+        n_periods=2,
+    )
+    for frame in sim.fit_iter(world):
+        route = frame.filter(pl.col("agent") == f"<{EX_NS}r>")  # not those minted
+        assert route["time"].to_list() == [20.0]  # 10 s x (1 + 1 car / 1 veh/h)
+    ttl = world.writes(format="turtle")
+    assert "time" not in ttl and "flow" not in ttl  # derived: the transient graph's
+
+
+def test_keyed_classes_are_minted_each_tick_and_a_path_is_derived():
+    """An option per commuter and mode and a route per option (``template.KEY``), minted
+    into the transient graph under the same names each tick; ``dsl.shortest`` fills a car
+    route's links with the cheapest path and writes nothing for another mode (``nan``)."""
+    from skabm.behaviour import commuter as c
+
+    world = Model()
+    world.map(
+        template.link,
+        pl.DataFrame(
+            {
+                "id": ["WA", "AB", "WB"],
+                "src": ["W", "A", "W"],
+                "dst": ["A", "B", "B"],
+                "t0": [10.0, 10.0, 30.0],
+            }
+        ).with_columns(length=1.0, capacity=1.0, car=1.0, busway=0.0),
+    )
+    world.map(
+        template.commuter,
+        pl.DataFrame({"id": ["c"], "origin": ["W"], "destination": ["B"]}),
+    )
+    sim = RDFSimulator(rules=[c.link_drive, c.link_cost, c.car_path], n_periods=1)
+    sim.fit(world)
+    routes = (
+        "SELECT ?r ?m ?l WHERE { ?r a ex:Route ; def:mode ?m ; def:option/def:commuter "
+        "ex:c OPTIONAL { ?r def:via ?l } } ORDER BY ?m ?l"
+    )
+    found = world.query(_PREFIXES + routes)
+    car = found.filter(pl.col("m") == 0)["l"].str.extract(r"#(\w+)>$")
+    assert car.to_list() == ["AB", "WA"]  # 20 s, not WB's 30
+    assert found.height == 5 and found["l"].null_count() == 3  # bus, bike, walk
+    sim.derive()
+    assert world.query(_PREFIXES + routes).equals(found)  # the same names again
+    assert "Route" not in world.writes(format="turtle")  # derived: transient

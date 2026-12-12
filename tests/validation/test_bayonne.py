@@ -3,10 +3,11 @@
 A toy town with the shape of the Bayonne question: West and East joined by a centre
 street through an ``Area``, with a slower, narrower bypass around it.
 
-Covered: the GeoSPARQL predicates, park-and-walk access to a closed area, the pivot
-holding census shares while anchored, closing by area and by street name, and the
-closure itself — forced replanning on day one, re-routing against the edited graph,
-the centre emptied of cars, and a mode shift that is partial because the bypass exists.
+Covered: the GeoSPARQL predicates, a closed street walked by a drive that ends beyond it,
+the pivot holding census shares while anchored, closing by area and by street name (a
+fact the links' ``drive`` is derived from), and the closure itself — every path derived
+again from the edited graph on day one, the centre emptied of cars, and a mode shift that
+is partial because the bypass exists.
 """
 
 import polars as pl
@@ -15,24 +16,32 @@ from fastrdf import IndexingOptions, Model
 
 from skabm import template
 from skabm.behaviour import commuter
-from skabm.behaviour.commuter import MODES, pedestrianize, routes
+from skabm.behaviour.commuter import MODES
 from skabm.datasets import make_graph
 from skabm.simulation import RDFSimulator
 from skabm.sparql import _PREFIXES, EX_NS
 
-# one morning; routes come from routes(), not from a rule
+# one morning: what drivers believe, the base kept, the draw, the choice; the rest derived
 RULES = [
-    commuter.route_time,
-    commuter.option_sum,
+    commuter.link_perceived,
     commuter.option_base,
+    commuter.commuter_draw,
+    commuter.route_choice,
+    commuter.link_drive,
+    commuter.link_cost,
+    commuter.car_path,
+    commuter.bus_path,
+    commuter.route_extra,
+    commuter.route_time,
+    commuter.option_census,
+    commuter.option_share0,
+    commuter.option_sum,
     commuter.option_share,
     commuter.route_prob,
     commuter.route_cum,
-    commuter.route_choice,
     commuter.route_load,
     commuter.link_load,
     commuter.bpr_delay,
-    commuter.commuter_state,
     commuter.area_traffic,
 ]
 
@@ -88,75 +97,47 @@ LINKS = pl.DataFrame(
     orient="row",
 )
 CENTRE = "POLYGON((1500 -300, 2500 -300, 2500 300, 1500 300, 1500 -300))"
-ZONES = pl.DataFrame(
-    {
-        "id": ["west", "east", "centre"],
-        "x": [-100.0, 4100.0, 2000.0],
-        "y": [0.0, 0.0, 50.0],
-        "speed": 1.3,
-    }
+DEG = 1 / 111_320  # metres to degrees at the equator, where the toy sits: for distances
+JUNCTIONS = NODES.with_columns(
+    geometry=pl.format("POINT({} {})", pl.col("x") * DEG, pl.col("y") * DEG)
 )
-ODS = pl.DataFrame(
-    {
-        "od": ["west_east", "west_centre"],
-        "origin": "west",
-        "destination": ["east", "centre"],
-    }
-)
-SHARES = {"car": 0.8, "bus": 0.2}
+SHARES = {"car": 0.8, "bus": 0.2}  # the census's, on both trips
 PARAMS = {"peak_factor": 1.5}  # few agents, a real jam
 
 
-def choice_set(world: Model, cost: str = "t0") -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Car and bus routes on the network as the graph says it is now."""
-    car, car_via = routes(world, NODES, ZONES, ODS, MODES["car"], cost)
-    bus, bus_via = routes(world, NODES, ZONES, ODS, MODES["bus"])
-    found = pl.concat([car, bus]).with_columns(
-        option=pl.format("{}_{}", "od", pl.col("mode").cast(pl.Int8)),
-        time=pl.col("time"),
-    )
-    return found, pl.concat([car_via, bus_via])
-
-
 def roads() -> Model:
-    """The links and the centre, on a spatially indexed world (GeoSPARQL)."""
+    """The links, their junctions and the centre, on a spatially indexed world (GeoSPARQL)."""
     world = Model(indexing_options=IndexingOptions(geo=True))
     world.map(template.link, LINKS)
+    world.map(template.junction, JUNCTIONS)
     areas = pl.DataFrame({"id": ["centre"], "name": ["Centre"], "geometry": [CENTRE]})
     world.map(template.area, areas)
     return world
 
 
-def town(n: int = 60) -> tuple[Model, pl.DataFrame]:
-    world = roads()
-    found, via = choice_set(world)
-    options = pl.DataFrame(
+def town(n: int = 60) -> Model:
+    """*n* commuters from West to East and *n* from West to the centre, on the census's
+    modes; their options and routes are the simulator's."""
+    cars = int(SHARES["car"] * n)
+    commuters = pl.DataFrame(
         [
-            (f"{od}_{int(MODES[m])}", od, MODES[m], s)
-            for od in ODS["od"]
-            for m, s in SHARES.items()
+            (
+                f"c_{work}_{k}",
+                "west",
+                work,
+                "W",
+                end,
+                MODES["car" if k < cars else "bus"],
+            )
+            for work, end in (("east", "E"), ("centre", "C"))
+            for k in range(n)
         ],
-        schema=["id", "od", "mode", "share0"],
+        schema=["id", "home", "work", "origin", "destination", "mode"],
         orient="row",
-    )
-    # everyone starts on the car route; the first days sort out who takes the bus
-    commuters = (
-        ODS.select("od")
-        .join(found.filter(pl.col("mode") == 0), on="od")
-        .select("od", route="id")
-        .join(pl.DataFrame({"k": range(n)}), how="cross")
-        .select(
-            id=pl.format("c_{}_{}", "od", "k"),
-            od="od",
-            route="route",
-            weight=pl.lit(10.0),
-        )
-    )
-    world.map(template.option, options)
-    world.map(template.route, found)
-    world.map(template.via, via)
+    ).with_columns(weight=pl.lit(10.0))
+    world = roads()
     world.map(template.commuter, commuters)
-    return world, found
+    return world
 
 
 def simulator(n_periods: int, anchor: float = 1.0) -> RDFSimulator:
@@ -169,6 +150,33 @@ def simulator(n_periods: int, anchor: float = 1.0) -> RDFSimulator:
 
 def query(model: Model, body: str) -> pl.DataFrame:
     return model.query(_PREFIXES + body)
+
+
+def close(world: Model, areas=(), streets=()) -> Model:
+    """A closure as facts: ``closed`` on the areas and the streets, then the links'
+    ``drive`` derived from them."""
+    if areas:
+        world.update(
+            _PREFIXES
+            + "INSERT { ?a def:closed 1e0 } WHERE { ?a a ex:Area ; def:name ?n . VALUES ?n { "
+            + " ".join(f'"{a}"' for a in areas)
+            + " } }"
+        )
+    if streets:
+        world.map(
+            template.link,
+            LINKS.filter(pl.col("name").is_in(streets)).with_columns(closed=1.0),
+        )
+    RDFSimulator(rules=[commuter.link_drive], n_periods=0).fit(world)
+    return world
+
+
+def closed(world: Model) -> set:
+    return set(
+        query(world, "SELECT ?l WHERE { ?l a ex:Link ; def:drive 0e0 }")[
+            "l"
+        ].str.extract(r"#(\w+)>")
+    )
 
 
 def test_closing_an_area_closes_the_links_it_intersects():
@@ -197,97 +205,82 @@ def test_closing_an_area_closes_the_links_it_intersects():
         template.area,
         pl.DataFrame({"id": ["sq"], "name": ["Square"], "geometry": [square]}),
     )
-    world.update(pedestrianize(areas=["Square"]))
-    inside = query(world, "SELECT ?l WHERE { ?l def:car 0e0 }")["l"]
-    assert {ids[iri.rsplit("#", 1)[1].rstrip(">")] for iri in inside} == {
+    close(world, areas=["Square"])
+    assert {ids[link] for link in closed(world)} == {
         g for g, hit in cases.items() if hit
     }
 
 
-def test_a_closed_area_is_reached_on_foot():
-    # without the centre street, the centre zone's nearest car node is A or B,
-    # 1 km away: the route drives there and walks the rest
-    world = roads()
-    world.update(pedestrianize(streets=["Rue du Centre"]))
-    found, via = routes(world, NODES, ZONES, ODS, MODES["car"])
-    to_centre = found.filter(pl.col("od") == "west_centre").row(0, named=True)
-    assert to_centre["extra"] == pytest.approx(
-        (100 + 1000 + 50 / 1000 * 0) / 1.3, rel=0.01
-    )
-    assert set(via.filter(pl.col("id") == to_centre["id"])["via"]) == {"WA"}
-    # a path found again is the same route: same id, same rank
-    assert routes(world, NODES, ZONES, ODS, MODES["car"])[0].equals(found)
+def test_a_closed_street_is_walked_and_a_through_drive_goes_around():
+    # without the centre street, the drive to C parks at A and walks the last kilometre;
+    # the drive to E takes the bypass
+    sim = simulator(n_periods=1).fit(close(town(), streets=["Rue du Centre"]))
+    paths = query(
+        sim.model_,
+        "SELECT ?d ?l WHERE { ?r a ex:Route ; def:mode 0e0 ; def:commuter/def:destination ?d ; def:via ?l }",
+    ).with_columns(pl.col("d", "l").str.extract(r"#(\w+)>$"))
+    via = {d: set(paths.filter(pl.col("d") == d)["l"]) for d in ("C", "E")}
+    assert via == {"C": {"WA", "AC"}, "E": {"WA", "AD", "DF", "FB", "BE"}}
+    times = query(
+        sim.model_,
+        "SELECT ?l ?t WHERE { VALUES ?l { ex:WA } ?l def:time ?t } ",
+    )["t"][0]
+    to_centre = query(
+        sim.model_,
+        "SELECT DISTINCT ?t WHERE { ?r a ex:Route ; def:mode 0e0 ; def:time ?t ; def:commuter/def:destination ex:C }",
+    )["t"].to_list()
+    walk = 1000 / commuter.PARAMETERS[commuter.walk_speed]
+    assert to_centre == pytest.approx([times + walk])
+    # no car is counted on a street walked
+    flow = query(sim.model_, "SELECT ?f WHERE { ex:AC def:flow ?f }")["f"][0]
+    assert flow == 0
 
 
 def test_census_shares_hold_while_anchored():
-    world, _ = town()
-    sim = simulator(n_periods=12).fit(world)
+    sim = simulator(n_periods=12).fit(town())
     shares = query(
         sim.model_,
         "SELECT ?q ?p WHERE { ?o a ex:Option ; def:share0 ?q ; def:share ?p }",
     )
     assert shares["p"].to_list() == pytest.approx(shares["q"].to_list())
-    # and the agents drift to them: all started by car
+    assert set(shares["q"].round(6)) == {0.0, 0.2, 0.8}  # car, bus; bike and walk none
+    # and the agents take them: none had a route
     row = query(
-        sim.model_, "SELECT (AVG(?b) AS ?bus) WHERE { ?c a ex:Commuter ; def:bus ?b }"
+        sim.model_,
+        "SELECT (AVG(IF(?m = 1e0, 1e0, 0e0)) AS ?bus) WHERE { ?c a ex:Commuter ; def:route/def:mode ?m }",
     )
     assert 0.05 < row["bus"][0] < 0.3
 
 
 def series(frames) -> pl.DataFrame:
     """Kilometres driven in the areas, and the commuters' car share and trip time, per
-    tick: links and routes carry a car flag and a time too."""
-    commuter = pl.col("class") == "Commuter"
+    tick: their routes' by load."""
+    load = pl.when(pl.col("class") == "Route").then(pl.col("load"))
     return (
         pl.concat(frames)
         .group_by("t", maintain_order=True)
         .agg(
             vkt=pl.col("vkt").sum(),
-            car=pl.col("car").filter(commuter).mean(),
-            time=pl.col("time").filter(commuter).mean(),
+            car=(load * (pl.col("mode") == 0)).sum() / load.sum(),
+            time=(load * pl.col("time")).sum() / load.sum(),
         )
     )
 
 
 def test_closing_the_centre():
-    world, _ = town()
     sim = simulator(n_periods=15)
-    base = series(sim.fit_iter(world))
+    base = series(sim.fit_iter(town()))
     assert base["vkt"][-1] > 0  # cars cross the centre today
 
     # the policy, by area — and the same four links by street name
-    sim.model_.update(pedestrianize(areas=["Centre"]))
-    closed = query(sim.model_, "SELECT ?l WHERE { ?l a ex:Link ; def:car 0e0 }")[
-        "l"
-    ].str.extract(r"#(\w+)>")
-    assert set(closed) == {"AC", "CA", "CB", "BC"}
-    by_street, _ = town()
-    RDFSimulator(
-        rules=RULES,
-        params=PARAMS,
-        n_periods=0,
-    ).fit(by_street)
-    by_street.update(pedestrianize(streets=["Rue du Centre"]))
-    assert set(
-        query(by_street, "SELECT ?l WHERE { ?l a ex:Link ; def:car 0e0 }")[
-            "l"
-        ].str.extract(r"#(\w+)>")
-    ) == set(closed)
-
-    # new routes against the graph as edited, on today's congested times
-    found, via = choice_set(sim.model_, cost="time")
-    sim.model_.map(template.route, found)
-    sim.model_.map(template.via, via)
+    close(sim.model_, areas=["Centre"])
+    assert closed(sim.model_) == {"AC", "CA", "CB", "BC"}
+    assert closed(close(town(), streets=["Rue du Centre"])) == closed(sim.model_)
 
     sim.set_params(warm_start=True, n_periods=10, params={**PARAMS, "anchor": 0.0})
     after = series(sim.fit_iter())
 
-    # day one: nobody drives a closed street, nobody lost or doubled
-    first = query(
-        sim.model_,
-        "SELECT (COUNT(?c) AS ?n) WHERE { ?c a ex:Commuter ; def:route ?r . ?r def:open 0e0 }",
-    )
-    assert first["n"][0] == 0
+    # day one: no car in the centre, nobody lost or doubled
     assert after["vkt"][0] == 0
     routes_per_commuter = query(
         sim.model_,
@@ -305,12 +298,12 @@ def test_closing_the_centre():
 
 
 def test_a_trip_runs_between_its_places_on_its_pair_census_shares():
-    """``trips`` draws each end inside its place (the nearest junction to a place given as
-    a point); ``option_census`` and ``option_share0`` give each option its home-work pair's
-    mode share as drawn, none to a walk out of reach."""
-    deg = (
-        1 / 111_320
-    )  # metres to degrees of longitude at the equator, where the toy sits
+    """``make_graph`` draws each end inside its place (``fact:within``: the nearest
+    junction to a place given as a point); ``commuter_weight`` gives each commuter the
+    places' commuters over those drawn, ``option_census`` and ``option_share0`` each of its
+    options (minted, one per mode) its home-work pair's mode share as drawn, none to a walk
+    out of reach."""
+    deg = DEG
     west = f"POLYGON(({-200 * deg} -0.001, {1200 * deg} -0.001, {1200 * deg} 0.001, {-200 * deg} 0.001, {-200 * deg} -0.001))"
     facts = f"""@prefix fact: <http://example.net/skabm/fact#> . @prefix def: <urn:fastrdf_default:> .
 @prefix ex: <http://example.net/skabm#> . @prefix geo: <http://www.opengis.net/ont/geosparql#> .
@@ -322,18 +315,24 @@ fact:work a fact:Share ; fact:among ex:Commuter ; fact:of def:work ;
 fact:mode a fact:Share ; fact:among ex:Commuter ; fact:of def:mode ; fact:by def:work ;
     fact:at [ fact:equals "west" ; fact:value 0.0 ; fact:target 0.5 ] , [ fact:equals "west" ; fact:value 3.0 ; fact:target 0.5 ] ,
             [ fact:equals "east" ; fact:value 0.0 ; fact:target 0.5 ] , [ fact:equals "east" ; fact:value 3.0 ; fact:target 0.5 ] .
+fact:origin a fact:Link ; fact:among ex:Commuter ; fact:of def:origin ; fact:within def:home .
+fact:destination a fact:Link ; fact:among ex:Commuter ; fact:of def:destination ; fact:within def:work .
 """
-    world = make_graph(facts, {"Commuter": 40})
-    world.map(
-        template.junction,
-        NODES.with_columns(
-            geometry=pl.format("POINT({} {})", pl.col("x") * deg, pl.col("y") * deg)
-        ),
-    )
-    commuter.trips(world)
+    world = Model()
+    world.map(template.junction, JUNCTIONS)
+    make_graph(facts, {"Commuter": 40}, world=world)
+    sim = RDFSimulator(
+        rules=[
+            commuter.commuter_weight,
+            commuter.option_census,
+            commuter.option_share0,
+        ],
+        params={"walk_reach": 2000.0},
+        n_periods=1,
+    ).fit(world)
     ends = query(
         world,
-        "SELECT ?w ?o ?d ?u ?weight WHERE { ?c a ex:Commuter ; def:work ?w ; def:origin ?o ; def:destination ?d ; def:u ?u ; def:weight ?weight }",
+        "SELECT ?w ?o ?d ?weight WHERE { ?c a ex:Commuter ; def:work ?w ; def:origin ?o ; def:destination ?d ; def:weight ?weight }",
     )
     assert (
         ends.height == 40 and ends["weight"].to_list() == [2.0] * 40
@@ -342,13 +341,8 @@ fact:mode a fact:Share ; fact:among ex:Commuter ; fact:of def:mode ; fact:by def
     east = ends.filter(pl.col("w") == f"<{EX_NS}east>")["d"].str.extract(r"#(\w+)>$")
     assert set(east) == {"E"}  # the junction nearest east's point
     # west to east is 3 km at least: out of a 2 km walk's reach
-    sim = RDFSimulator(
-        rules=[commuter.option_census, commuter.option_share0],
-        params={"walk_reach": 2000.0},
-        n_periods=1,
-    )
     shares = query(
-        sim.fit(world).model_,
+        sim.model_,
         "SELECT ?w ?m (AVG(?s) AS ?s) WHERE { ?o a ex:Option ; def:mode ?m ; def:share0 ?s ; def:commuter/def:work ?w } GROUP BY ?w ?m",
     )
     share = {(w.rsplit("#", 1)[1][:-1], m): s for w, m, s in shares.iter_rows()}

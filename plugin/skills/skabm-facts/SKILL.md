@@ -53,6 +53,9 @@ agents or the request. Since `generate` reads nothing else:
   `employer`) is a `fact:Link`: `fact:among ex:Household ; fact:of def:employer ;
   fact:weight def:size ; fact:where [ fact:on def:status ; fact:equals "active" ]`, each
   agent meeting the conditions naming one firm in proportion to its size, the others none.
+  A link to nodes the facts do not draw (a road network's junctions, in the world
+  `make_graph` is given) adds `fact:within def:home`: one lying in the place the agent's
+  `home` names (its outline, or the nearest to a place given as a point).
 
 ## Writing it
 

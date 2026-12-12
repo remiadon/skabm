@@ -32,6 +32,12 @@
 #       fact:among ex:Household ; fact:of def:employer ; fact:weight def:size ;
 #       fact:where [ fact:on def:status ; fact:equals "active" ] .
 #
+# With fact:within, the node lies in the area another property of the node names: its
+# geometry intersects that area's, or is the nearest to an area given as a point.  The
+# linked class need not be drawn; its nodes are in the world drawn into (a road network):
+#
+#   fact:origin a fact:Link ; fact:among ex:Commuter ; fact:of def:origin ; fact:within def:home .
+#
 # CollectionShape's rule expands each member into the plain fact fact:owners_by_cell.cell_3_45,
 # FactShape checks every fact against the nodes (a result's focus node is a fact the
 # graph misses, ?value what the graph has) and RangeShape every range.

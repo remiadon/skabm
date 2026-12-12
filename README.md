@@ -1,6 +1,6 @@
 # skabm
 
-![coverage](https://img.shields.io/badge/coverage-85%25-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
 
 **Agent-based models written as equations, or in plain English, and run on a knowledge graph.**
 
@@ -43,7 +43,7 @@ Locally, serve them all with
 uv run --extra voila voila notebooks
 ```
 
-GeoSPARQL (`dsl.intersects` in a rule, `skabm.space.geo_neighbors`, `commuter.pedestrianize`)
+GeoSPARQL (`dsl.intersects` in a rule, `skabm.space.geo_neighbors`, `fact:within` in `make_graph`)
 runs fastest on a world built as `Model(indexing_options=IndexingOptions(geo=True))`.
 
 ## What skabm gives researchers

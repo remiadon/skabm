@@ -129,7 +129,7 @@ def test_rules_are_checked_when_compiled():
         sparql({Firm.output: Exponential("x", 1)})
     # a path reads two links on; a sum runs over one
     Commuter = Agents("Commuter")
-    walked = sparql({Commuter.time: Commuter.route.option.share})
+    walked = sparql({Commuter.u: Commuter.route.option.share})
     assert "def:route" in walked and "def:option" in walked
     with pytest.raises(DSLError, match="one link"):
         sparql({Agents("Option").s: sum_over(Commuter.route.option, 1)})
@@ -322,11 +322,11 @@ def test_the_poledna_quarter_runs_in_jax_too(poledna_params):
             assert got == pytest.approx(agents[field].to_numpy(), rel=1e-9), field
 
 
-def test_osm_links_cuts_ways_at_intersections_and_keeps_oneways_one_way():
+def test_osm_links_cuts_ways_at_intersections_keeps_oneways_one_way_and_drops_dead_ends():
     from skabm.space import osm_links
 
     node = lambda i, lon: {"type": "node", "id": i, "lon": lon, "lat": 0.0}
-    elements = [node(1, 0.0), node(2, 0.001), node(3, 0.002), node(4, 0.003)] + [
+    elements = [node(i, i / 1000) for i in range(1, 6)] + [
         {
             "type": "way",
             "id": 10,
@@ -345,16 +345,31 @@ def test_osm_links_cuts_ways_at_intersections_and_keeps_oneways_one_way():
             "nodes": [3, 4],
             "tags": {"highway": "service"},
         },  # a driveway: no link
+        {"type": "way", "id": 13, "nodes": [4, 1], "tags": {"highway": "residential"}},
+        {
+            "type": "way",
+            "id": 14,
+            "nodes": [3, 5],
+            "tags": {"highway": "primary", "oneway": "yes"},
+        },  # into a dead end, no way back: off the network
     ]
     links, junctions = osm_links(elements)
     pairs = set(links.select("src", "dst").iter_rows())
-    assert pairs == {("1", "2"), ("2", "1"), ("2", "3"), ("3", "2"), ("2", "4")}
+    assert pairs == {
+        ("1", "2"),
+        ("2", "1"),
+        ("2", "3"),
+        ("3", "2"),
+        ("2", "4"),
+        ("4", "1"),
+        ("1", "4"),
+    }
     primary = links.filter(pl.col("src") == "2", pl.col("dst") == "4").row(
         0, named=True
     )
     assert primary["capacity"] == 2 * 1500 and primary["t0"] == pytest.approx(
         primary["length"] / (50 / 3.6)
     )
-    assert sorted(junctions["id"]) == ["1", "2", "3", "4"] and junctions[
-        "x"
-    ].mean() == pytest.approx(0, abs=1e-6)
+    assert sorted(junctions["id"]) == ["1", "2", "3", "4"]
+    # metres around the nodes' centre, node 3's longitude
+    assert junctions.filter(pl.col("id") == "3")["x"][0] == pytest.approx(0, abs=1e-6)
